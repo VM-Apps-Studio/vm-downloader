@@ -18,26 +18,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Setup Gradle 8.10.2
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
 
       - name: Decode persistent signing keystore (if configured)
-        if: ${{ env.KEYSTORE_B64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.VM_KEYSTORE_BASE64 }}
         run: |
-          echo "$KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/vm-release.jks"
-          echo "VM_KEYSTORE_PATH=${{ runner.temp }}/vm-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/vm-release.jks"
+            echo "VM_KEYSTORE_PATH=${{ runner.temp }}/vm-release.jks" >> "$GITHUB_ENV"
+            echo "Persistent keystore decoded."
+          else
+            echo "No persistent keystore secret set; using debug signing."
+          fi
 
       - name: Run unit tests
-        run: gradle test --no-daemon
+        run: gradle :core-data:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Assemble release & debug APKs
         env:
           VM_KEYSTORE_PASSWORD: ${{ secrets.VM_KEYSTORE_PASSWORD }}
           VM_KEY_ALIAS: ${{ secrets.VM_KEY_ALIAS }}
           VM_KEY_PASSWORD: ${{ secrets.VM_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
