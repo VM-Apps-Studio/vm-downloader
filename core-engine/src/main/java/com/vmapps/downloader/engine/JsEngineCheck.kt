@@ -6,6 +6,7 @@ import java.io.File
 object JsEngineCheck {
     private const val LIB_NAME = "libqjs.so"
     private const val PROBE_TIMEOUT_MS = 3000L
+    private val FIRST_WITH_JS_RUNTIMES = listOf(2025, 11, 12)
     private val VERSION_REGEX = Regex("(?m)^QuickJS(?:-ng)?\\s+version\\s+\\S+")
 
     @Volatile
@@ -26,6 +27,19 @@ object JsEngineCheck {
             return ok
         }
     }
+
+    fun knowsJsRuntimesOption(ytDlpVersion: String?): Boolean {
+        val parts = ytDlpVersion?.trim()?.split('.') ?: return false
+        if (parts.size < 3) return false
+        val nums = parts.take(3).map { p -> p.takeWhile { it.isDigit() }.toIntOrNull() ?: return false }
+        for (i in 0 until 3) {
+            if (nums[i] != FIRST_WITH_JS_RUNTIMES[i]) return nums[i] > FIRST_WITH_JS_RUNTIMES[i]
+        }
+        return true
+    }
+
+    fun isUsed(context: Context, ytDlpVersion: String?): Boolean =
+        knowsJsRuntimesOption(ytDlpVersion) && isWorking(context)
 
     private fun runProbe(file: File): Boolean = runCatching {
         val p = ProcessBuilder(file.absolutePath, "--help").redirectErrorStream(true).start()
@@ -54,9 +68,13 @@ object JsEngineCheck {
         }
     }.getOrDefault(false)
 
-    fun statusLine(context: Context): String = when {
-        quickJsFile(context) == null -> "QuickJS: missing (YouTube HD may fail)"
-        isWorking(context) -> "QuickJS: ready (YouTube JS challenges supported)"
-        else -> "QuickJS: present but blocked on this device"
+    fun statusLine(context: Context, ytDlpVersion: String? = null): String {
+        val state = when {
+            quickJsFile(context) == null -> "QuickJS: missing"
+            isWorking(context) -> "QuickJS: ready"
+            else -> "QuickJS: blocked"
+        }
+        val opt = if (ytDlpVersion != null && !knowsJsRuntimesOption(ytDlpVersion)) " (yt-dlp update needed)" else ""
+        return state + opt
     }
 }

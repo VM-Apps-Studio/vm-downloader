@@ -325,11 +325,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!_isDownloadingUpdate.value) _availableUpdate.value = null
     }
 
+    init {
+        viewModelScope.launch {
+            val res = YtDlpRuntime.updateEngine(app, force = false)
+            _ytDlpStatus.value = res.fold(
+                onSuccess = { msg -> "$msg · ${JsEngineCheck.statusLine(app, YtDlpRuntime.installedVersion(app))}" },
+                onFailure = { err -> err.localizedMessage ?: "yt-dlp ready (tap to update)" }
+            )
+        }
+    }
+
     fun updateVideoEngine() = viewModelScope.launch {
         _ytDlpStatus.value = "Updating yt-dlp..."
-        val res = YtDlpRuntime.updateEngine(app)
+        val res = YtDlpRuntime.updateEngine(app, force = true)
         _ytDlpStatus.value = res.fold(
-            onSuccess = { msg -> "$msg · ${JsEngineCheck.statusLine(app)}" },
+            onSuccess = { msg -> "$msg · ${JsEngineCheck.statusLine(app, YtDlpRuntime.installedVersion(app))}" },
             onFailure = { err -> err.localizedMessage ?: "yt-dlp update failed" }
         )
     }

@@ -12,6 +12,8 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDL.UpdateChannel
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +22,11 @@ import java.io.File
 object YtDlpRuntime {
     @Volatile
     private var initialized = false
+
+    @Volatile
+    private var updatedThisSession = false
+
+    private val updateMutex = Mutex()
 
     fun ensureInitialized(context: Context): Result<Unit> {
         if (initialized) return Result.success(Unit)
@@ -34,15 +41,22 @@ object YtDlpRuntime {
         }
     }
 
-    suspend fun updateEngine(context: Context): Result<String> = withContext(Dispatchers.IO) {
+    suspend fun updateEngine(context: Context, force: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
         ensureInitialized(context).getOrElse { return@withContext Result.failure(it) }
-        runCatching {
-            val status = YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, UpdateChannel.STABLE)
-            val version = runCatching { YoutubeDL.getInstance().version(context.applicationContext) }.getOrNull().orEmpty()
-            when (status) {
-                YoutubeDL.UpdateStatus.DONE -> "Updated yt-dlp to $version"
-                YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp is up to date ($version)"
-                else -> "yt-dlp status: $status"
+        updateMutex.withLock {
+            if (updatedThisSession && !force) {
+                val ver = installedVersion(context)
+                return@withLock Result.success("yt-dlp is ready ($ver)")
+            }
+            runCatching {
+                val status = YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, UpdateChannel.STABLE)
+                updatedThisSession = true
+                val version = installedVersion(context)
+                when (status) {
+                    YoutubeDL.UpdateStatus.DONE -> "Updated yt-dlp to $version"
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp is up to date ($version)"
+                    else -> "yt-dlp status: $status ($version)"
+                }
             }
         }
     }
@@ -73,7 +87,8 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             }
 
             val cleanUrl = pageUrl.trim()
-            val jsEngineReady = JsEngineCheck.isWorking(ctx)
+            val ytVer = YtDlpRuntime.installedVersion(ctx)
+            val jsEngineUsed = JsEngineCheck.isUsed(ctx, ytVer)
 
             runCatching {
                 val request = YoutubeDLRequest(cleanUrl).apply {
@@ -84,8 +99,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                     if (SmartLinkDetector.isInstagram(cleanUrl) || SmartLinkDetector.isPinterest(cleanUrl)) {
                         addOption("--ignore-no-formats-error")
                     }
-                    // Skip slow tv_samsung client on unsigned YouTube reads when QuickJS works
-                    if (jsEngineReady && SmartLinkDetector.isYouTube(cleanUrl)) {
+                    if (jsEngineUsed && SmartLinkDetector.isYouTube(cleanUrl)) {
                         addOption("--extractor-args", "youtube:player_client=default,-tv_samsung")
                     }
                 }
@@ -93,7 +107,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 val response = YoutubeDL.getInstance().execute(request)
                 val out = response.out?.trim().orEmpty()
                 val jsonLine = out.lineSequence().lastOrNull { it.trimStart().startsWith("{") }
-                    ?: error(friendlyError(response.err.orEmpty(), cleanUrl, jsEngineReady))
+                    ?: error(friendlyError(response.err.orEmpty(), cleanUrl, jsEngineUsed, ytVer))
 
                 val root = JSONObject(jsonLine)
                 val title = root.optString("title", "").ifBlank { "media_${System.currentTimeMillis()}" }
@@ -110,7 +124,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                     formats = formats
                 )
             }.recoverCatching { err ->
-                throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineReady))
+                throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineUsed, ytVer))
             }
         }
 
@@ -128,61 +142,104 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         YtDlpRuntime.ensureInitialized(ctx).getOrElse { return@withContext Result.failure(it) }
 
         val cleanUrl = pageUrl.trim()
-        val jsEngineReady = JsEngineCheck.isWorking(ctx)
+        val isYt = SmartLinkDetector.isYouTube(cleanUrl)
+        val ytVer = YtDlpRuntime.installedVersion(ctx)
+        val jsEngineUsed = JsEngineCheck.isUsed(ctx, ytVer)
 
-        runCatching {
-            val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val baseDir = File(publicDownloads, "VMDownloader")
-            baseDir.mkdirs()
-            val safeBase = if (baseDir.exists() && baseDir.canWrite()) {
-                baseDir
-            } else {
-                File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir, "VMDownloader").apply { mkdirs() }
-            }
+        val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val baseDir = File(publicDownloads, "VMDownloader").apply { mkdirs() }
+        val safeBase = if (baseDir.exists() && baseDir.canWrite()) {
+            baseDir
+        } else {
+            File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir, "VMDownloader").apply { mkdirs() }
+        }
 
-            val mediaType = if (option.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
-            val targetDir = SortByTypeManager.resolveTargetDirectory(safeBase, "x.${option.extension}", mediaType, sortByType)
-            val safeTitle = title
-                .replace(Regex("[\\/:*?\"<>|]"), "_")
-                .trim()
-                .take(80)
-                .ifBlank { "vm_media_${System.currentTimeMillis()}" }
+        val mediaType = if (option.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
+        val targetDir = SortByTypeManager.resolveTargetDirectory(safeBase, "x.${option.extension}", mediaType, sortByType)
+        val safeTitle = title
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .trim()
+            .take(80)
+            .ifBlank { "vm_media_${System.currentTimeMillis()}" }
 
-            val request = YoutubeDLRequest(cleanUrl).apply {
-                addOption("--no-playlist")
-                addOption("--no-mtime")
-                addOption("--socket-timeout", 25)
-                if (jsEngineReady && SmartLinkDetector.isYouTube(cleanUrl)) {
-                    addOption("--extractor-args", "youtube:player_client=default,-tv_samsung")
+        // Build retry ladder: normal first, then auto-update + --rm-cache-dir, then fallback player clients on 403
+        val clientAttempts: List<String?> = if (isYt) {
+            listOf(
+                if (jsEngineUsed) "youtube:player_client=default,-tv_samsung" else null,
+                "youtube:player_client=web_safari",
+                "youtube:player_client=default,-web_embedded,-android_sdkless"
+            )
+        } else {
+            listOf(null)
+        }
+
+        var lastError: Throwable? = null
+        var didAutoUpdate = false
+
+        for ((index, clientArg) in clientAttempts.withIndex()) {
+            val useRmCache = index > 0
+            val attemptResult = runCatching {
+                val request = buildDownloadRequest(cleanUrl, targetDir, safeTitle, option, clientArg, useRmCache)
+                val beforeFiles = targetDir.listFiles()?.map { it.absolutePath }?.toSet().orEmpty()
+                YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
+                    onProgress(progress.toInt().coerceIn(0, 100), etaInSeconds, line)
                 }
-                addOption("-o", File(targetDir, "$safeTitle.%(ext)s").absolutePath)
-
-                if (option.isAudioOnly) {
-                    addOption("-f", "bestaudio/best")
-                    addOption("-x")
-                    addOption("--audio-format", option.audioExtractFormat ?: option.extension)
-                    addOption("--audio-quality", "0")
-                } else {
-                    addOption("-f", option.ytdlpFormatSelector)
-                    addOption("--merge-output-format", "mp4")
-                }
+                val created = targetDir.listFiles()
+                    ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
+                    ?.sortedByDescending { it.lastModified() }
+                    ?.firstOrNull { it.absolutePath !in beforeFiles || it.name.startsWith(safeTitle) }
+                    ?: File(targetDir, "$safeTitle.${option.extension}")
+                MediaScannerConnection.scanFile(ctx, arrayOf(created.absolutePath), null, null)
+                created
             }
 
-            val beforeFiles = targetDir.listFiles()?.map { it.absolutePath }?.toSet().orEmpty()
-            YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
-                onProgress(progress.toInt().coerceIn(0, 100), etaInSeconds, line)
+            if (attemptResult.isSuccess) return@withContext attemptResult
+
+            val err = attemptResult.exceptionOrNull()
+            lastError = err
+            val msg = err?.message.orEmpty()
+            val is403 = msg.contains("403", ignoreCase = true) || msg.contains("Forbidden", ignoreCase = true)
+
+            if (!is403) break
+
+            // On first 403, auto-update yt-dlp so stale built-in binary is replaced immediately
+            if (!didAutoUpdate) {
+                didAutoUpdate = true
+                onProgress(0, 0L, "Updating video engine (yt-dlp) to fix 403...")
+                YtDlpRuntime.updateEngine(ctx, force = false)
             }
+        }
 
-            val created = targetDir.listFiles()
-                ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") }
-                ?.sortedByDescending { it.lastModified() }
-                ?.firstOrNull { it.absolutePath !in beforeFiles || it.name.startsWith(safeTitle) }
-                ?: File(targetDir, "$safeTitle.${option.extension}")
+        val finalVer = YtDlpRuntime.installedVersion(ctx)
+        val finalErr = friendlyError(lastError?.message.orEmpty(), cleanUrl, JsEngineCheck.isUsed(ctx, finalVer), finalVer)
+        Result.failure(IllegalStateException(finalErr))
+    }
 
-            MediaScannerConnection.scanFile(ctx, arrayOf(created.absolutePath), null, null)
-            created
-        }.recoverCatching { err ->
-            throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineReady))
+    private fun buildDownloadRequest(
+        url: String,
+        targetDir: File,
+        safeTitle: String,
+        option: MediaFormatOption,
+        playerClientArg: String?,
+        rmCacheDir: Boolean
+    ): YoutubeDLRequest = YoutubeDLRequest(url).apply {
+        addOption("--no-playlist")
+        addOption("--no-mtime")
+        addOption("--socket-timeout", 25)
+        addOption("--retries", 3)
+        addOption("--fragment-retries", 3)
+        if (rmCacheDir) addOption("--rm-cache-dir")
+        if (playerClientArg != null) addOption("--extractor-args", playerClientArg)
+        addOption("-o", File(targetDir, "$safeTitle.%(ext)s").absolutePath)
+
+        if (option.isAudioOnly) {
+            addOption("-f", "bestaudio/best")
+            addOption("-x")
+            addOption("--audio-format", option.audioExtractFormat ?: option.extension)
+            addOption("--audio-quality", "0")
+        } else {
+            addOption("-f", option.ytdlpFormatSelector)
+            addOption("--merge-output-format", "mp4")
         }
     }
 
@@ -284,10 +341,12 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         return options
     }
 
-    private fun friendlyError(raw: String, url: String, jsEngineReady: Boolean): String {
+    private fun friendlyError(raw: String, url: String, jsEngineUsed: Boolean, ytVer: String): String {
         val lower = raw.lowercase()
         val site = SmartLinkDetector.siteLabel(url)
         return when {
+            lower.contains("403") || lower.contains("forbidden") ->
+                "YouTube refused download (403) even after retries (yt-dlp $ytVer). Update yt-dlp in Settings or try again."
             lower.contains("sign in to confirm") || lower.contains("login required") || lower.contains("cookies") ->
                 "$site requires sign-in for this link. Try a public link."
             lower.contains("private") || lower.contains("members-only") ->
@@ -300,8 +359,8 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 "This link is not supported directly. Try opening it in the Browser tab."
             lower.contains("no video formats") ->
                 "No downloadable video format was found on this $site post."
-            SmartLinkDetector.isYouTube(url) && !jsEngineReady ->
-                "YouTube JS engine (QuickJS) could not run on this phone."
+            SmartLinkDetector.isYouTube(url) && !jsEngineUsed ->
+                "YouTube JS engine or yt-dlp ($ytVer) needs an update in Settings."
             raw.isBlank() ->
                 "Could not read this $site link. Try updating yt-dlp in Settings."
             else -> raw.lineSequence().lastOrNull { it.isNotBlank() }?.take(180)
