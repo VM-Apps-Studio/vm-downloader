@@ -61,6 +61,9 @@ class MainActivity : ComponentActivity() {
             val updateProgress by viewModel.updateProgress.collectAsState()
             val selectedFilter by viewModel.selectedFilter.collectAsState()
             val inputError by viewModel.inputError.collectAsState()
+            val isAnalyzing by viewModel.isAnalyzing.collectAsState()
+            val mediaProbe by viewModel.mediaProbe.collectAsState()
+            val directFileProbe by viewModel.directFileProbe.collectAsState()
             var tab by rememberSaveable { mutableIntStateOf(0) }
 
             VmDownloaderTheme(darkTheme = settings.darkTheme) {
@@ -100,15 +103,23 @@ class MainActivity : ComponentActivity() {
                                 transfers = transfers,
                                 selectedFilter = selectedFilter,
                                 inputError = inputError,
+                                isAnalyzing = isAnalyzing,
+                                mediaProbe = mediaProbe,
+                                directFileProbe = directFileProbe,
                                 onSelectFilter = viewModel::selectFilter,
-                                onAddLink = viewModel::addLink,
+                                onAnalyzeLink = viewModel::analyzeOrAddLink,
+                                onPickMediaFormat = viewModel::startMediaFormatDownload,
+                                onDismissMediaProbe = viewModel::dismissMediaProbe,
+                                onConfirmDirectFile = { probe -> viewModel.startDirectDownload(probe.url, probe.fileName) },
+                                onDismissDirectProbe = viewModel::dismissDirectFileProbe,
+                                onOpenFile = viewModel::openDownloadedFile,
                                 onPause = viewModel::pause,
                                 onResume = viewModel::resume,
                                 onRemove = viewModel::remove
                             )
                             1 -> DiscoverScreen(
                                 onQueueLink = { url ->
-                                    viewModel.addLink(url)
+                                    viewModel.analyzeOrAddLink(url)
                                     tab = 0
                                 }
                             )
@@ -116,7 +127,7 @@ class MainActivity : ComponentActivity() {
                                 adBlockEnabled = settings.browserAdBlock,
                                 privateMode = settings.browserPrivateMode,
                                 onSaveFoundUrl = { url ->
-                                    viewModel.addLink(url)
+                                    viewModel.analyzeOrAddLink(url)
                                     tab = 0
                                 }
                             )

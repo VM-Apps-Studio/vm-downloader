@@ -38,6 +38,10 @@
     <string name="update_dialog_title">नया अपडेट उपलब्ध</string>
     <string name="update_dialog_confirm">डाउनलोड और इंस्टॉल</string>
     <string name="update_dialog_later">बाद में</string>
+    <string name="status_fetching_formats">क्वालिटी जानकारी ला रहे हैं...</string>
+    <string name="picker_video_section">वीडियो क्वालिटी</string>
+    <string name="picker_audio_section">केवल ऑडियो</string>
 </resources>
+
 
 

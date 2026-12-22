@@ -1,19 +1,30 @@
 package com.vmapps.downloader.ui
 
 import android.app.Application
+import android.content.Intent
+import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vmapps.downloader.BuildConfig
 import com.vmapps.downloader.VmDownloaderApp
 import com.vmapps.downloader.data.backup.BackupRestoreManager
+import com.vmapps.downloader.data.db.DownloadEntity
+import com.vmapps.downloader.data.model.BlockReason
 import com.vmapps.downloader.data.model.DownloadState
+import com.vmapps.downloader.data.model.DownloadType
 import com.vmapps.downloader.data.model.SmartLinkDetector
 import com.vmapps.downloader.data.model.TransferFilter
 import com.vmapps.downloader.data.model.TransferItem
 import com.vmapps.downloader.data.prefs.AppSettings
 import com.vmapps.downloader.data.stats.DownloadStats
 import com.vmapps.downloader.data.stats.DownloadStatsCalculator
+import com.vmapps.downloader.engine.DirectFileProbe
+import com.vmapps.downloader.engine.HttpLinkProber
+import com.vmapps.downloader.engine.MediaFormatOption
+import com.vmapps.downloader.engine.MediaProbeResult
+import com.vmapps.downloader.engine.YtDlpVideoExtractor
 import com.vmapps.downloader.service.DownloadForegroundService
 import com.vmapps.downloader.update.AppUpdateChecker
 import com.vmapps.downloader.update.AppUpdateInfo
@@ -25,17 +36,29 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.UUID
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as VmDownloaderApp
     private val engine = app.downloadEngine
+    private val dao = app.database.downloadDao()
     private val prefs = app.settingsRepository
+    private val ytDlpExtractor = YtDlpVideoExtractor(app)
 
     private val _selectedFilter = MutableStateFlow(TransferFilter.ALL)
     val selectedFilter: StateFlow<TransferFilter> = _selectedFilter
 
     private val _inputError = MutableStateFlow<String?>(null)
     val inputError: StateFlow<String?> = _inputError
+
+    private val _isAnalyzing = MutableStateFlow(false)
+    val isAnalyzing: StateFlow<Boolean> = _isAnalyzing
+
+    private val _mediaProbe = MutableStateFlow<MediaProbeResult?>(null)
+    val mediaProbe: StateFlow<MediaProbeResult?> = _mediaProbe
+
+    private val _directFileProbe = MutableStateFlow<DirectFileProbe?>(null)
+    val directFileProbe: StateFlow<DirectFileProbe?> = _directFileProbe
 
     private val _updateStatus = MutableStateFlow("v${BuildConfig.VERSION_NAME} (installed)")
     val updateStatus: StateFlow<String> = _updateStatus
@@ -83,26 +106,200 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectFilter(filter: TransferFilter) { _selectedFilter.value = filter }
 
-    fun addLink(rawUrl: String) {
-        if (!SmartLinkDetector.isValidLink(rawUrl)) {
-            _inputError.value = "Please enter a valid http, https, or magnet link"
+    fun dismissMediaProbe() { _mediaProbe.value = null }
+    fun dismissDirectFileProbe() { _directFileProbe.value = null }
+
+    fun analyzeOrAddLink(rawUrl: String) {
+        val cleanUrl = rawUrl.trim()
+        if (!SmartLinkDetector.isValidLink(cleanUrl)) {
+            _inputError.value = if (AppUpdateChecker.isHindi(app)) {
+                "कृपया सही http, https या magnet लिंक डालें"
+            } else {
+                "Please enter a valid http, https, or magnet link"
+            }
             return
         }
         _inputError.value = null
-        viewModelScope.launch {
-            prefs.setUserShutdown(false)
-            DownloadForegroundService.start(app)
-            engine.enqueue(rawUrl)
+
+        val type = SmartLinkDetector.detect(cleanUrl)
+        when (type) {
+            DownloadType.TORRENT_MAGNET -> {
+                val msg = if (AppUpdateChecker.isHindi(app)) {
+                    "टोरेंट/मैग्नेट इंजन अगले नेटिव अपडेट में सक्रिय होगा।"
+                } else {
+                    "Torrent/magnet engine will be enabled with the native Rust library."
+                }
+                Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+            }
+
+            DownloadType.VIDEO, DownloadType.CLOUD_LINK -> {
+                // First try real yt-dlp format extraction (works for YouTube, Instagram, X, TikTok, etc.)
+                viewModelScope.launch {
+                    _isAnalyzing.value = true
+                    val res = ytDlpExtractor.probeMedia(cleanUrl)
+                    _isAnalyzing.value = false
+                    res.fold(
+                        onSuccess = { probe -> _mediaProbe.value = probe },
+                        onFailure = { err ->
+                            // If not a yt-dlp video page, try probing as a direct file link
+                            if (type == DownloadType.CLOUD_LINK) {
+                                probeDirectLink(cleanUrl)
+                            } else {
+                                _inputError.value = err.localizedMessage ?: "Could not fetch video formats"
+                            }
+                        }
+                    )
+                }
+            }
+
+            DownloadType.FILE, DownloadType.AUDIO, DownloadType.IMAGE -> {
+                probeDirectLink(cleanUrl)
+            }
         }
     }
 
-    fun pause(id: String) = viewModelScope.launch { engine.pause(id) }
+    private fun probeDirectLink(url: String) {
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            val res = HttpLinkProber.probe(url)
+            _isAnalyzing.value = false
+            res.fold(
+                onSuccess = { probe -> _directFileProbe.value = probe },
+                onFailure = {
+                    // Fallback: queue directly if server blocked HEAD request
+                    startDirectDownload(url, null)
+                }
+            )
+        }
+    }
+
+    fun startDirectDownload(url: String, customFileName: String?) {
+        _directFileProbe.value = null
+        viewModelScope.launch {
+            prefs.setUserShutdown(false)
+            DownloadForegroundService.start(app)
+            engine.enqueue(url, customFileName)
+        }
+    }
+
+    fun startMediaFormatDownload(probe: MediaProbeResult, option: MediaFormatOption) {
+        _mediaProbe.value = null
+        val id = UUID.randomUUID().toString()
+        val mediaType = if (option.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
+        val safeName = "${probe.title.replace(Regex("[\\/:*?\"<>|]"), "_").take(70)}.${option.extension}"
+        val totalEstimate = option.approximateSizeBytes ?: -1L
+
+        viewModelScope.launch {
+            prefs.setUserShutdown(false)
+            DownloadForegroundService.start(app)
+
+            val initial = TransferItem(
+                id = id,
+                url = probe.url,
+                fileName = safeName,
+                savePath = "",
+                type = mediaType,
+                state = DownloadState.DOWNLOADING,
+                downloadedBytes = 0L,
+                totalBytes = totalEstimate
+            )
+            dao.upsert(DownloadEntity.fromDomain(initial))
+
+            val res = ytDlpExtractor.downloadWithFormat(
+                pageUrl = probe.url,
+                title = probe.title,
+                option = option,
+                sortByType = settings.value.sortByType,
+                processId = id
+            ) { percent, etaSec, _ ->
+                val estDone = if (totalEstimate > 0L) (totalEstimate * percent) / 100L else percent.toLong()
+                val estTotal = if (totalEstimate > 0L) totalEstimate else 100L
+                viewModelScope.launch {
+                    dao.upsert(
+                        DownloadEntity.fromDomain(
+                            initial.copy(
+                                state = DownloadState.DOWNLOADING,
+                                downloadedBytes = estDone,
+                                totalBytes = estTotal,
+                                errorHint = if (etaSec > 0L) "ETA: ${etaSec}s" else null,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    )
+                }
+            }
+
+            res.fold(
+                onSuccess = { outFile ->
+                    dao.upsert(
+                        DownloadEntity.fromDomain(
+                            initial.copy(
+                                fileName = outFile.name,
+                                savePath = outFile.absolutePath,
+                                state = DownloadState.FINISHED,
+                                downloadedBytes = outFile.length(),
+                                totalBytes = outFile.length(),
+                                errorHint = null,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    )
+                    val msg = if (AppUpdateChecker.isHindi(app)) "सेव हो गया: ${outFile.name}" else "Saved: ${outFile.name}"
+                    Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+                },
+                onFailure = { err ->
+                    dao.upsert(
+                        DownloadEntity.fromDomain(
+                            initial.copy(
+                                state = DownloadState.ERROR,
+                                errorHint = err.localizedMessage ?: "Download failed",
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    )
+                }
+            )
+        }
+    }
+
+    fun openDownloadedFile(item: TransferItem) {
+        val path = item.savePath
+        if (path.isBlank()) return
+        val file = File(path)
+        if (!file.exists()) {
+            Toast.makeText(app, "File not found on device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", file)
+            val ext = file.extension.lowercase()
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(app, "No app found to open this file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun pause(id: String) = viewModelScope.launch {
+        ytDlpExtractor.cancel(id)
+        engine.pause(id)
+    }
+
     fun resume(id: String) = viewModelScope.launch {
         prefs.setUserShutdown(false)
         DownloadForegroundService.start(app)
         engine.resume(id)
     }
-    fun remove(id: String) = viewModelScope.launch { engine.remove(id, deleteFile = false) }
+
+    fun remove(id: String) = viewModelScope.launch {
+        ytDlpExtractor.cancel(id)
+        engine.remove(id, deleteFile = false)
+    }
 
     fun setWifiOnly(enabled: Boolean) = viewModelScope.launch { prefs.setWifiOnly(enabled) }
     fun setChargingOnly(enabled: Boolean) = viewModelScope.launch { prefs.setChargingOnly(enabled) }
@@ -121,9 +318,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissUpdateDialog() {
-        if (!_isDownloadingUpdate.value) {
-            _availableUpdate.value = null
-        }
+        if (!_isDownloadingUpdate.value) _availableUpdate.value = null
     }
 
     fun checkForUpdates(silent: Boolean = false) = viewModelScope.launch {

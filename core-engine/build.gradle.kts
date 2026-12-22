@@ -27,5 +27,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.androidx.media3.muxer)
     implementation(libs.androidx.media3.common)
+    api(libs.youtubedl.library)
+    api(libs.youtubedl.ffmpeg)
     testImplementation(libs.junit)
 }

@@ -38,6 +38,10 @@
     <string name="update_dialog_title">Update Available</string>
     <string name="update_dialog_confirm">Download &amp; Install</string>
     <string name="update_dialog_later">Later</string>
+    <string name="status_fetching_formats">Fetching formats...</string>
+    <string name="picker_video_section">Video Quality</string>
+    <string name="picker_audio_section">Audio Only</string>
 </resources>
+
 
 

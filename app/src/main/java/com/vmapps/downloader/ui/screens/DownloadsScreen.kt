@@ -1,5 +1,6 @@
 package com.vmapps.downloader.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,24 +8,34 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VideoFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +51,9 @@ import com.vmapps.downloader.R
 import com.vmapps.downloader.data.model.DownloadState
 import com.vmapps.downloader.data.model.TransferFilter
 import com.vmapps.downloader.data.model.TransferItem
+import com.vmapps.downloader.engine.DirectFileProbe
+import com.vmapps.downloader.engine.MediaFormatOption
+import com.vmapps.downloader.engine.MediaProbeResult
 import com.vmapps.downloader.ui.formatBytes
 
 @Composable
@@ -46,13 +61,22 @@ fun DownloadsScreen(
     transfers: List<TransferItem>,
     selectedFilter: TransferFilter,
     inputError: String?,
+    isAnalyzing: Boolean,
+    mediaProbe: MediaProbeResult?,
+    directFileProbe: DirectFileProbe?,
     onSelectFilter: (TransferFilter) -> Unit,
-    onAddLink: (String) -> Unit,
+    onAnalyzeLink: (String) -> Unit,
+    onPickMediaFormat: (MediaProbeResult, MediaFormatOption) -> Unit,
+    onDismissMediaProbe: () -> Unit,
+    onConfirmDirectFile: (DirectFileProbe) -> Unit,
+    onDismissDirectProbe: () -> Unit,
+    onOpenFile: (TransferItem) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onRemove: (String) -> Unit
 ) {
     var linkInput by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
 
     Column(
         modifier = Modifier
@@ -71,7 +95,15 @@ fun DownloadsScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = { Text(stringResource(R.string.hint_paste_link)) },
-            isError = inputError != null
+            isError = inputError != null,
+            trailingIcon = {
+                IconButton(onClick = {
+                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                    if (clip.isNotBlank()) linkInput = clip
+                }) {
+                    Icon(Icons.Default.ContentPaste, contentDescription = "Paste")
+                }
+            }
         )
         if (inputError != null) {
             Text(
@@ -83,17 +115,27 @@ fun DownloadsScreen(
         }
         Spacer(modifier = Modifier.height(8.dp))
         Button(
-            onClick = {
-                onAddLink(linkInput)
-                if (linkInput.isNotBlank()) linkInput = ""
-            },
+            onClick = { onAnalyzeLink(linkInput) },
+            enabled = !isAnalyzing && linkInput.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(Icons.Default.Download, contentDescription = null)
-            Text(
-                text = stringResource(R.string.btn_download),
-                modifier = Modifier.padding(start = 8.dp)
-            )
+            if (isAnalyzing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Text(
+                    text = stringResource(R.string.status_fetching_formats),
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            } else {
+                Icon(Icons.Default.Download, contentDescription = null)
+                Text(
+                    text = stringResource(R.string.btn_download),
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -127,6 +169,7 @@ fun DownloadsScreen(
                 items(transfers, key = { it.id }) { item ->
                     TransferCard(
                         item = item,
+                        onOpen = { onOpenFile(item) },
                         onPause = { onPause(item.id) },
                         onResume = { onResume(item.id) },
                         onRemove = { onRemove(item.id) }
@@ -135,11 +178,157 @@ fun DownloadsScreen(
             }
         }
     }
+
+    // Real Video & Audio Quality Picker Dialog
+    if (mediaProbe != null) {
+        val videoFormats = mediaProbe.formats.filter { !it.isAudioOnly }
+        val audioFormats = mediaProbe.formats.filter { it.isAudioOnly }
+
+        AlertDialog(
+            onDismissRequest = onDismissMediaProbe,
+            title = {
+                Text(
+                    text = mediaProbe.title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (mediaProbe.uploader.isNotBlank()) {
+                        item {
+                            Text(
+                                text = mediaProbe.uploader,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (videoFormats.isNotEmpty()) {
+                        item {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.picker_video_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        items(videoFormats, key = { it.formatId }) { option ->
+                            FormatPickerRow(option = option) {
+                                linkInput = ""
+                                onPickMediaFormat(mediaProbe, option)
+                            }
+                        }
+                    }
+
+                    if (audioFormats.isNotEmpty()) {
+                        item {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            HorizontalDivider()
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = stringResource(R.string.picker_audio_section),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        items(audioFormats, key = { it.formatId }) { option ->
+                            FormatPickerRow(option = option) {
+                                linkInput = ""
+                                onPickMediaFormat(mediaProbe, option)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = onDismissMediaProbe) {
+                    Text(stringResource(R.string.update_dialog_later))
+                }
+            }
+        )
+    }
+
+    // Direct File Probe Confirmation Dialog
+    if (directFileProbe != null) {
+        AlertDialog(
+            onDismissRequest = onDismissDirectProbe,
+            title = { Text(text = directFileProbe.fileName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = if (directFileProbe.contentLength > 0L) {
+                            "Size: ${formatBytes(directFileProbe.contentLength)}"
+                        } else {
+                            "Size: Unknown"
+                        },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = if (directFileProbe.supportsResume) "Resume supported" else "Standard download",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    linkInput = ""
+                    onConfirmDirectFile(directFileProbe)
+                }) {
+                    Text(stringResource(R.string.btn_download))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissDirectProbe) {
+                    Text(stringResource(R.string.update_dialog_later))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FormatPickerRow(option: MediaFormatOption, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+            Icon(
+                imageVector = if (option.isAudioOnly) Icons.Default.AudioFile else Icons.Default.VideoFile,
+                contentDescription = null,
+                tint = if (option.isAudioOnly) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = option.label,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(start = 10.dp)
+            )
+        }
+        val sizeText = option.approximateSizeBytes?.takeIf { it > 0L }?.let { formatBytes(it) } ?: "Auto"
+        Text(
+            text = sizeText,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @Composable
 private fun TransferCard(
     item: TransferItem,
+    onOpen: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRemove: () -> Unit
@@ -164,7 +353,11 @@ private fun TransferCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.QUEUED) {
+                if (item.state == DownloadState.FINISHED && item.savePath.isNotBlank()) {
+                    IconButton(onClick = onOpen) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = "Open")
+                    }
+                } else if (item.state == DownloadState.DOWNLOADING || item.state == DownloadState.QUEUED) {
                     IconButton(onClick = onPause) {
                         Icon(Icons.Default.Pause, contentDescription = "Pause")
                     }
@@ -201,7 +394,7 @@ private fun TransferCard(
                 Text(
                     text = hint,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = if (item.state == DownloadState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
