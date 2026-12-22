@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VM Downloader</string>
+    <string name="tab_downloads">Downloads</string>
+    <string name="tab_discover">Discover</string>
+    <string name="tab_browser">Browser</string>
+    <string name="tab_settings">Settings</string>
+    <string name="hint_paste_link">Paste any video, file, cloud, or magnet link</string>
+    <string name="btn_download">Download</string>
+    <string name="filter_all">All</string>
+    <string name="filter_active">Active</string>
+    <string name="filter_paused">Paused</string>
+    <string name="filter_done">Done</string>
+    <string name="filter_errors">Errors</string>
+    <string name="empty_downloads">No downloads yet. Paste or share any link to start.</string>
+    <string name="discover_search_hint">Search videos, files, or paste RSS feed URL</string>
+    <string name="discover_open_rss">Add feed / link</string>
+    <string name="discover_tip">Paste a direct RSS/Atom feed or magnet link to queue items right into Downloads.</string>
+    <string name="browser_url_hint">Search or enter website URL</string>
+    <string name="browser_found_files">Found files</string>
+    <string name="browser_private_badge">Private</string>
+    <string name="browser_adblock_badge">Ad-Block</string>
+    <string name="setting_wifi_only">Wi-Fi only</string>
+    <string name="setting_charging_only">Only while charging</string>
+    <string name="setting_boot_resume">Resume after restart</string>
+    <string name="setting_sort_by_type">Sort downloads by type</string>
+    <string name="setting_boost_mode">Boost mode (Wi-Fi + Mobile data)</string>
+    <string name="setting_browser_adblock">Browser ad blocking</string>
+    <string name="setting_browser_private">Private browsing mode</string>
+    <string name="setting_dark_theme">Dark theme</string>
+    <string name="setting_backup_export">Export backup JSON</string>
+    <string name="setting_engine_title">Power Engine Status</string>
+    <string name="stats_title">Download Summary</string>
+    <string name="quick_share_title">Quick Download</string>
+    <string name="quick_share_start">Start in background</string>
+    <string name="setting_updates_title">App Updates</string>
+    <string name="setting_check_updates">Check for updates</string>
+</resources>
+

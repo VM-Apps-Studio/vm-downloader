@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">वीएम डाउनलोडर</string>
+    <string name="tab_downloads">डाउनलोड्स</string>
+    <string name="tab_discover">खोज</string>
+    <string name="tab_browser">ब्राउज़र</string>
+    <string name="tab_settings">सेटिंग्स</string>
+    <string name="hint_paste_link">वीडियो, फाइल, क्लाउड या मैग्नेट लिंक पेस्ट करें</string>
+    <string name="btn_download">डाउनलोड</string>
+    <string name="filter_all">सभी</string>
+    <string name="filter_active">चल रहे</string>
+    <string name="filter_paused">रुके</string>
+    <string name="filter_done">पूरे</string>
+    <string name="filter_errors">समस्या</string>
+    <string name="empty_downloads">अभी कोई डाउनलोड नहीं है। शुरू करने के लिए कोई भी लिंक पेस्ट या शेयर करें।</string>
+    <string name="discover_search_hint">खोजें या RSS फीड लिंक पेस्ट करें</string>
+    <string name="discover_open_rss">फीड / लिंक जोड़ें</string>
+    <string name="discover_tip">सीधे डाउनलोड्स में जोड़ने के लिए RSS/Atom फीड या मैग्नेट लिंक पेस्ट करें।</string>
+    <string name="browser_url_hint">खोजें या वेबसाइट लिंक लिखें</string>
+    <string name="browser_found_files">मिली फाइलें</string>
+    <string name="browser_private_badge">प्राइवेट</string>
+    <string name="browser_adblock_badge">ऐड-ब्लॉक</string>
+    <string name="setting_wifi_only">केवल Wi-Fi पर</string>
+    <string name="setting_charging_only">केवल चार्जिंग के समय</string>
+    <string name="setting_boot_resume">रीस्टार्ट के बाद जारी रखें</string>
+    <string name="setting_sort_by_type">फाइल टाइप से फोल्डर बनाएँ</string>
+    <string name="setting_boost_mode">बूस्ट मोड (Wi-Fi + मोबाइल डेटा)</string>
+    <string name="setting_browser_adblock">ब्राउज़र ऐड-ब्लॉक</string>
+    <string name="setting_browser_private">प्राइवेट ब्राउज़िंग मोड</string>
+    <string name="setting_dark_theme">डार्क थीम</string>
+    <string name="setting_backup_export">बैकअप JSON बनाएँ</string>
+    <string name="setting_engine_title">पावर इंजन स्थिति</string>
+    <string name="stats_title">डाउनलोड सारांश</string>
+    <string name="quick_share_title">त्वरित डाउनलोड</string>
+    <string name="quick_share_start">बैकग्राउंड में शुरू करें</string>
+    <string name="setting_updates_title">ऐप अपडेट</string>
+    <string name="setting_check_updates">अपडेट जाँचें</string>
+</resources>
+
