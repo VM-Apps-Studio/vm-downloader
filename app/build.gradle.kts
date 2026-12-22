@@ -12,8 +12,8 @@ android {
         applicationId = "com.vmapps.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.6.1"
+        versionCode = 13
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true

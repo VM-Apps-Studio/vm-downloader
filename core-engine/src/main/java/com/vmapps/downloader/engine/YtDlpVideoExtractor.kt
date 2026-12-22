@@ -36,6 +36,7 @@ object YtDlpRuntime {
                 val appCtx = context.applicationContext
                 YoutubeDL.getInstance().init(appCtx)
                 runCatching { FFmpeg.getInstance().init(appCtx) }
+                runCatching { VmTlsPluginInstaller.ensurePluginDir(appCtx) }
                 initialized = true
             }
         }
@@ -44,9 +45,10 @@ object YtDlpRuntime {
     suspend fun updateEngine(context: Context, force: Boolean = false): Result<String> = withContext(Dispatchers.IO) {
         ensureInitialized(context).getOrElse { return@withContext Result.failure(it) }
         updateMutex.withLock {
-            if (updatedThisSession && !force) {
-                val ver = installedVersion(context)
-                return@withLock Result.success("yt-dlp is ready ($ver)")
+            val currentVer = installedVersion(context)
+            val isStale = !JsEngineCheck.knowsJsRuntimesOption(currentVer)
+            if (updatedThisSession && !force && !isStale) {
+                return@withLock Result.success("yt-dlp ready ($currentVer)")
             }
             runCatching {
                 val status = YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, UpdateChannel.STABLE)
@@ -54,7 +56,7 @@ object YtDlpRuntime {
                 val version = installedVersion(context)
                 when (status) {
                     YoutubeDL.UpdateStatus.DONE -> "Updated yt-dlp to $version"
-                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp is up to date ($version)"
+                    YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp up to date ($version)"
                     else -> "yt-dlp status: $status ($version)"
                 }
             }
@@ -86,9 +88,16 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 )
             }
 
+            // Guarantee fresh yt-dlp if the bundled version is older than 2025.11.12
+            val initialVer = YtDlpRuntime.installedVersion(ctx)
+            if (!JsEngineCheck.knowsJsRuntimesOption(initialVer)) {
+                YtDlpRuntime.updateEngine(ctx, force = false)
+            }
+
             val cleanUrl = pageUrl.trim()
             val ytVer = YtDlpRuntime.installedVersion(ctx)
             val jsEngineUsed = JsEngineCheck.isUsed(ctx, ytVer)
+            val pluginDir = VmTlsPluginInstaller.ensurePluginDir(ctx)
 
             runCatching {
                 val request = YoutubeDLRequest(cleanUrl).apply {
@@ -96,6 +105,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                     addOption("--no-playlist")
                     addOption("--socket-timeout", 20)
                     addOption("--no-warnings")
+                    pluginDir?.let { addOption("--plugin-dirs", it.absolutePath) }
                     if (SmartLinkDetector.isInstagram(cleanUrl) || SmartLinkDetector.isPinterest(cleanUrl)) {
                         addOption("--ignore-no-formats-error")
                     }
@@ -113,7 +123,8 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 val title = root.optString("title", "").ifBlank { "media_${System.currentTimeMillis()}" }
                 val uploader = root.optString("uploader", root.optString("channel", ""))
                 val duration = root.optLong("duration", 0L).coerceAtLeast(0L)
-                val formats = parseFormatsFromJson(root.optJSONArray("formats"))
+                val pageCookies = root.optString("cookies", "").takeIf { it.isNotBlank() }
+                val formats = parseFormatsFromJson(root.optJSONArray("formats"), pageCookies)
 
                 MediaProbeResult(
                     url = cleanUrl,
@@ -145,6 +156,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         val isYt = SmartLinkDetector.isYouTube(cleanUrl)
         val ytVer = YtDlpRuntime.installedVersion(ctx)
         val jsEngineUsed = JsEngineCheck.isUsed(ctx, ytVer)
+        val pluginDir = VmTlsPluginInstaller.ensurePluginDir(ctx)
 
         val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
         val baseDir = File(publicDownloads, "VMDownloader").apply { mkdirs() }
@@ -157,12 +169,30 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         val mediaType = if (option.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
         val targetDir = SortByTypeManager.resolveTargetDirectory(safeBase, "x.${option.extension}", mediaType, sortByType)
         val safeTitle = title
-            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .replace(Regex("[\\/:*?\"<>|]"), "_")
             .trim()
             .take(80)
             .ifBlank { "vm_media_${System.currentTimeMillis()}" }
 
-        // Build retry ladder: normal first, then auto-update + --rm-cache-dir, then fallback player clients on 403
+        // Phase 1: Fast direct OkHttp fetch using exact yt-dlp headers & cookies (when eligible)
+        if (DirectMediaStreamFetcher.isEligible(option)) {
+            val directTarget = File(targetDir, "$safeTitle.${option.extension}")
+            val directRes = DirectMediaStreamFetcher.download(
+                url = option.directUrl!!,
+                targetFile = directTarget,
+                headers = option.httpHeaders,
+                cookies = option.cookies,
+                onProgress = onProgress
+            )
+            if (directRes.isSuccess) {
+                val saved = directRes.getOrThrow()
+                MediaScannerConnection.scanFile(ctx, arrayOf(saved.absolutePath), null, null)
+                return@withContext directRes
+            }
+        }
+
+        // Phase 2: yt-dlp engine download (supports split HD video+audio merge & audio conversion)
+        // with automatic update + --rm-cache-dir + YouTube fallback player_client ladder on HTTP 403
         val clientAttempts: List<String?> = if (isYt) {
             listOf(
                 if (jsEngineUsed) "youtube:player_client=default,-tv_samsung" else null,
@@ -179,7 +209,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         for ((index, clientArg) in clientAttempts.withIndex()) {
             val useRmCache = index > 0
             val attemptResult = runCatching {
-                val request = buildDownloadRequest(cleanUrl, targetDir, safeTitle, option, clientArg, useRmCache)
+                val request = buildDownloadRequest(cleanUrl, targetDir, safeTitle, option, clientArg, useRmCache, pluginDir)
                 val beforeFiles = targetDir.listFiles()?.map { it.absolutePath }?.toSet().orEmpty()
                 YoutubeDL.getInstance().execute(request, processId) { progress, etaInSeconds, line ->
                     onProgress(progress.toInt().coerceIn(0, 100), etaInSeconds, line)
@@ -199,14 +229,12 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             lastError = err
             val msg = err?.message.orEmpty()
             val is403 = msg.contains("403", ignoreCase = true) || msg.contains("Forbidden", ignoreCase = true)
-
             if (!is403) break
 
-            // On first 403, auto-update yt-dlp so stale built-in binary is replaced immediately
             if (!didAutoUpdate) {
                 didAutoUpdate = true
                 onProgress(0, 0L, "Updating video engine (yt-dlp) to fix 403...")
-                YtDlpRuntime.updateEngine(ctx, force = false)
+                YtDlpRuntime.updateEngine(ctx, force = true)
             }
         }
 
@@ -221,13 +249,15 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         safeTitle: String,
         option: MediaFormatOption,
         playerClientArg: String?,
-        rmCacheDir: Boolean
+        rmCacheDir: Boolean,
+        pluginDir: File?
     ): YoutubeDLRequest = YoutubeDLRequest(url).apply {
         addOption("--no-playlist")
         addOption("--no-mtime")
         addOption("--socket-timeout", 25)
         addOption("--retries", 3)
         addOption("--fragment-retries", 3)
+        pluginDir?.let { addOption("--plugin-dirs", it.absolutePath) }
         if (rmCacheDir) addOption("--rm-cache-dir")
         if (playerClientArg != null) addOption("--extractor-args", playerClientArg)
         addOption("-o", File(targetDir, "$safeTitle.%(ext)s").absolutePath)
@@ -247,8 +277,19 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
     }
 
-    private fun parseFormatsFromJson(arr: JSONArray?): List<MediaFormatOption> {
+    private fun parseFormatsFromJson(arr: JSONArray?, pageCookies: String?): List<MediaFormatOption> {
+        data class DirectCandidate(
+            val url: String,
+            val ext: String,
+            val size: Long,
+            val abr: Double,
+            val headers: Map<String, String>,
+            val protocol: String
+        )
+
         val videoByHeight = sortedMapOf<Int, Long>(compareByDescending { it })
+        val progressiveByHeight = mutableMapOf<Int, DirectCandidate>()
+        var bestAudio: DirectCandidate? = null
         var bestAudioSize: Long? = null
         var bestAudioAbr = 0.0
 
@@ -258,6 +299,10 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 val vcodec = f.optString("vcodec", "none")
                 val acodec = f.optString("acodec", "none")
                 val height = f.optInt("height", 0)
+                val ext = f.optString("ext", "").lowercase()
+                val directUrl = f.optString("url", "")
+                val protocol = f.optString("protocol", "")
+                val headers = parseHeaders(f.optJSONObject("http_headers"))
                 val size = f.optLong("filesize", -1L).takeIf { it > 0L }
                     ?: f.optLong("filesize_approx", -1L).takeIf { it > 0L }
                     ?: 0L
@@ -265,12 +310,21 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 if (vcodec != "none" && height in setOf(2160, 1440, 1080, 720, 480, 360, 240, 144)) {
                     val prev = videoByHeight[height] ?: 0L
                     if (size > prev || prev == 0L) videoByHeight[height] = size
+                    if (acodec != "none" && directUrl.startsWith("http")) {
+                        val existing = progressiveByHeight[height]
+                        if (existing == null || ext == "mp4") {
+                            progressiveByHeight[height] = DirectCandidate(directUrl, ext.ifBlank { "mp4" }, size, 0.0, headers, protocol)
+                        }
+                    }
                 }
                 if (acodec != "none" && vcodec == "none") {
                     val abr = f.optDouble("abr", 0.0)
                     if (abr >= bestAudioAbr) {
                         bestAudioAbr = abr
                         if (size > 0L) bestAudioSize = size
+                        if (directUrl.startsWith("http")) {
+                            bestAudio = DirectCandidate(directUrl, ext.ifBlank { "m4a" }, size, abr, headers, protocol)
+                        }
                     }
                 }
             }
@@ -279,17 +333,23 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         val options = mutableListOf<MediaFormatOption>()
 
         for ((height, videoSize) in videoByHeight) {
-            val totalEst = (videoSize + (bestAudioSize ?: 0L)).takeIf { it > 0L }
+            val prog = progressiveByHeight[height]
+            val totalEst = (videoSize + (bestAudioSize ?: 0L)).takeIf { it > 0L } ?: prog?.size?.takeIf { it > 0L }
             val selector = "bestvideo[height<=$height][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$height]+bestaudio/best[height<=$height]/best"
             options.add(
                 MediaFormatOption(
                     formatId = "video_${height}p",
-                    label = "Video · ${height}p (MP4)",
+                    label = if (prog != null) "Video · ${height}p (Fast MP4)" else "Video · ${height}p (HD MP4)",
                     extension = "mp4",
                     isAudioOnly = false,
                     approximateSizeBytes = totalEst,
                     height = height,
-                    ytdlpFormatSelector = selector
+                    ytdlpFormatSelector = selector,
+                    directUrl = prog?.url,
+                    httpHeaders = prog?.headers.orEmpty(),
+                    cookies = pageCookies,
+                    protocol = prog?.protocol,
+                    requiresMergeOrTranscode = (prog == null)
                 )
             )
         }
@@ -301,12 +361,30 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                     label = "Video · Best Quality (MP4)",
                     extension = "mp4",
                     isAudioOnly = false,
-                    ytdlpFormatSelector = "bestvideo+bestaudio/best"
+                    ytdlpFormatSelector = "bestvideo+bestaudio/best",
+                    requiresMergeOrTranscode = true
                 )
             )
         }
 
         val abrSuffix = if (bestAudioAbr > 0.0) " · ${bestAudioAbr.toInt()} kbps" else ""
+        // Fast direct M4A/Opus (no FFmpeg re-encode) when direct URL exists
+        val audioM4aDirect = bestAudio?.takeIf { it.ext == "m4a" || it.ext == "mp4" }
+        options.add(
+            MediaFormatOption(
+                formatId = "audio_m4a",
+                label = if (audioM4aDirect != null) "Audio · M4A (Fast)$abrSuffix" else "Audio · M4A$abrSuffix",
+                extension = "m4a",
+                isAudioOnly = true,
+                approximateSizeBytes = bestAudioSize,
+                audioExtractFormat = "m4a",
+                directUrl = audioM4aDirect?.url,
+                httpHeaders = audioM4aDirect?.headers.orEmpty(),
+                cookies = pageCookies,
+                protocol = audioM4aDirect?.protocol,
+                requiresMergeOrTranscode = (audioM4aDirect == null)
+            )
+        )
         options.add(
             MediaFormatOption(
                 formatId = "audio_mp3",
@@ -314,31 +392,40 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 extension = "mp3",
                 isAudioOnly = true,
                 approximateSizeBytes = bestAudioSize,
-                audioExtractFormat = "mp3"
+                audioExtractFormat = "mp3",
+                requiresMergeOrTranscode = true
             )
         )
-        options.add(
-            MediaFormatOption(
-                formatId = "audio_m4a",
-                label = "Audio · M4A$abrSuffix",
-                extension = "m4a",
-                isAudioOnly = true,
-                approximateSizeBytes = bestAudioSize,
-                audioExtractFormat = "m4a"
-            )
-        )
+        val audioOpusDirect = bestAudio?.takeIf { it.ext == "opus" || it.ext == "webm" }
         options.add(
             MediaFormatOption(
                 formatId = "audio_opus",
-                label = "Audio · Opus$abrSuffix",
+                label = if (audioOpusDirect != null) "Audio · Opus (Fast)$abrSuffix" else "Audio · Opus$abrSuffix",
                 extension = "opus",
                 isAudioOnly = true,
                 approximateSizeBytes = bestAudioSize,
-                audioExtractFormat = "opus"
+                audioExtractFormat = "opus",
+                directUrl = audioOpusDirect?.url,
+                httpHeaders = audioOpusDirect?.headers.orEmpty(),
+                cookies = pageCookies,
+                protocol = audioOpusDirect?.protocol,
+                requiresMergeOrTranscode = (audioOpusDirect == null)
             )
         )
 
         return options
+    }
+
+    private fun parseHeaders(obj: JSONObject?): Map<String, String> {
+        if (obj == null) return emptyMap()
+        val map = linkedMapOf<String, String>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optString(k, "")
+            if (k.isNotBlank() && v.isNotBlank()) map[k] = v
+        }
+        return map
     }
 
     private fun friendlyError(raw: String, url: String, jsEngineUsed: Boolean, ytVer: String): String {
@@ -346,7 +433,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         val site = SmartLinkDetector.siteLabel(url)
         return when {
             lower.contains("403") || lower.contains("forbidden") ->
-                "YouTube refused download (403) even after retries (yt-dlp $ytVer). Update yt-dlp in Settings or try again."
+                "$site refused download (403) after auto-retry (yt-dlp $ytVer). Try updating yt-dlp in Settings."
             lower.contains("sign in to confirm") || lower.contains("login required") || lower.contains("cookies") ->
                 "$site requires sign-in for this link. Try a public link."
             lower.contains("private") || lower.contains("members-only") ->

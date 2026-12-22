@@ -8,7 +8,12 @@ data class MediaFormatOption(
     val approximateSizeBytes: Long? = null,
     val height: Int? = null,
     val ytdlpFormatSelector: String = formatId,
-    val audioExtractFormat: String? = null
+    val audioExtractFormat: String? = null,
+    val directUrl: String? = null,
+    val httpHeaders: Map<String, String> = emptyMap(),
+    val cookies: String? = null,
+    val protocol: String? = null,
+    val requiresMergeOrTranscode: Boolean = false
 )
 
 data class MediaProbeResult(
