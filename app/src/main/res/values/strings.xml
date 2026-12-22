@@ -35,5 +35,9 @@
     <string name="quick_share_start">Start in background</string>
     <string name="setting_updates_title">App Updates</string>
     <string name="setting_check_updates">Check for updates</string>
+    <string name="update_dialog_title">Update Available</string>
+    <string name="update_dialog_confirm">Download &amp; Install</string>
+    <string name="update_dialog_later">Later</string>
 </resources>
+
 

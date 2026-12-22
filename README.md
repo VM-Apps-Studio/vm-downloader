@@ -1,16 +1,23 @@
-# VM Downloader (`vm-downloader`) — v1.3.0 (All 4 Phases Complete)
+# VM Downloader (`vm-downloader`)
 
-एक हल्का, तेज़, स्मार्ट और मॉडर्न Android डाउनलोडर ऐप (`com.vmapps.downloader`)।
+A fast, lightweight, modular Android downloader app built with **Kotlin**, **Jetpack Compose**, and **Material 3** (`com.vmapps.downloader`).
 
-## कुल 4 फ़ेज़ (सभी पूरे)
+## Version
+- Current version: `v1.4.0` (`versionCode = 8`)
 
-- **Phase 1 — Core MVP:** `Kotlin` + `Jetpack Compose` + `Material 3` (EN/HI, 4 टैब्स), `DownloadEngine`, `OkHttp` रिज्यूमेबल डाउनलोडर, `Room` + `DataStore`, `QuickShareActivity`, `ForegroundService` व रीस्टार्ट रिकवरी।
-- **Phase 2 — Smart Experience:** `BrowserScreen` (`WebView`, प्राइवेट मोड, ऐड-ब्लॉकिंग, 1-टैप **Found Tray**), `SortByTypeManager`, `YtDlpVideoExtractor`, `SubtitleAndLyricsHelper`, बैकअप/रिस्टोर और स्टैट्स।
-- **Phase 3 — Power Engine:** `native-rust/` (`vm-core` JNI क्रेट), `RustCoreBridge`, `DiscoverScreen` (सर्च/RSS/मैग्नेट), `RssFeedParser` और `BoostModeController`।
-- **Phase 4 — Production Polish:** `AppUpdater` (GitHub Releases API, `arm64-v8a` प्राथमिकता), स्थायी कीस्टोर साइनिंग (`signingConfigs`), `useLegacyPackaging = true` (`yt-dlp`/QuickJS सपोर्ट हेतु), और GitHub Actions में Release + Debug APK बिल्ड।
+## Key Features
+- **Downloads:** Smart link detection (video, audio, image, cloud links, files, and magnet links), resumable `OkHttp` transfers, expired link replacement, and free-space admission checks.
+- **Quick Share:** Share any supported link directly to VM Downloader to queue it in the background.
+- **Background Service:** `ForegroundService` with Pause/Resume/Stop controls, boot recovery, and network/power governance (`Wi-Fi only`, `Charging only`).
+- **Built-in Browser:** Lightweight `WebView` with Private Mode, ad-blocking toggle, and a 1-tap Found Tray for detected media/file links.
+- **Discover & Power Engine:** Search/RSS feed queue, `BoostModeController`, and optional `native-rust` (`vm-core`) JNI bridge with Kotlin fallback.
+- **Hybrid In-App Auto-Update:** Checks `VM-Apps-Studio/vm-app-releases/versions.json` on launch and via Settings (`Check for Updates`), sanitizes release notes, caches validated APKs in `cacheDir/updates/`, and resumes install automatically after returning from `Install unknown apps` settings.
 
-## Termux शिप कमांड
+## CI/CD Workflows
+- `.github/workflows/build-apk.yml` — Unit tests + Debug/Release APK builds.
+- `.github/workflows/publish-release.yml` — Node 24 Actions (`checkout@v6`, `setup-java@v5`, `setup-gradle@v6`) publishing release APKs and updating `versions.json` in `VM-Apps-Studio/vm-app-releases` using `RELEASES_TOKEN`.
 
+## Release Steps (Termux)
 ```bash
-ship-app vm-downloader latest:vm-downloader -m "feat: Phase 4 Production Polish (v1.3.0)"
+ship-app vm-downloader latest:vm-downloader -m "feat: add hybrid in-app auto-updater (v1.4.0)"
 ```

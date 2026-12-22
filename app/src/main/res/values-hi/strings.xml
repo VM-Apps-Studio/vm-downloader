@@ -35,5 +35,9 @@
     <string name="quick_share_start">बैकग्राउंड में शुरू करें</string>
     <string name="setting_updates_title">ऐप अपडेट</string>
     <string name="setting_check_updates">अपडेट जाँचें</string>
+    <string name="update_dialog_title">नया अपडेट उपलब्ध</string>
+    <string name="update_dialog_confirm">डाउनलोड और इंस्टॉल</string>
+    <string name="update_dialog_later">बाद में</string>
 </resources>
+
 

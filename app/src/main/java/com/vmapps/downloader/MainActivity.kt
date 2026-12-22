@@ -4,18 +4,26 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -23,15 +31,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import com.vmapps.downloader.ui.MainViewModel
 import com.vmapps.downloader.ui.screens.BrowserScreen
 import com.vmapps.downloader.ui.screens.DiscoverScreen
 import com.vmapps.downloader.ui.screens.DownloadsScreen
 import com.vmapps.downloader.ui.screens.SettingsScreen
 import com.vmapps.downloader.ui.theme.VmDownloaderTheme
+import com.vmapps.downloader.update.AppUpdateChecker
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
+
+    override fun onResume() {
+        super.onResume()
+        // Automatically resume cached APK install after returning from Install Unknown Apps settings
+        AppUpdateChecker.resumePendingInstallIfReady(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +56,9 @@ class MainActivity : ComponentActivity() {
             val transfers by viewModel.transfers.collectAsState()
             val stats by viewModel.stats.collectAsState()
             val updateStatus by viewModel.updateStatus.collectAsState()
+            val availableUpdate by viewModel.availableUpdate.collectAsState()
+            val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsState()
+            val updateProgress by viewModel.updateProgress.collectAsState()
             val selectedFilter by viewModel.selectedFilter.collectAsState()
             val inputError by viewModel.inputError.collectAsState()
             var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -114,9 +133,56 @@ class MainActivity : ComponentActivity() {
                                 onBrowserPrivate = viewModel::setBrowserPrivate,
                                 onDarkTheme = viewModel::setDarkTheme,
                                 onExportBackup = viewModel::exportBackup,
-                                onCheckUpdates = viewModel::checkForUpdates
+                                onCheckUpdates = { viewModel.checkForUpdates(silent = false) }
                             )
                         }
+                    }
+
+                    val pendingUpdate = availableUpdate
+                    if (pendingUpdate != null) {
+                        AlertDialog(
+                            onDismissRequest = { viewModel.dismissUpdateDialog() },
+                            title = {
+                                Text(text = stringResource(R.string.update_dialog_title))
+                            },
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "v${pendingUpdate.versionName}",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                    Text(
+                                        text = pendingUpdate.userNotes,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    if (isDownloadingUpdate) {
+                                        LinearProgressIndicator(
+                                            progress = { updateProgress / 100f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Text(
+                                            text = "$updateProgress%",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                }
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = { viewModel.startUpdateDownloadAndInstall() },
+                                    enabled = !isDownloadingUpdate
+                                ) {
+                                    Text(stringResource(R.string.update_dialog_confirm))
+                                }
+                            },
+                            dismissButton = {
+                                if (!isDownloadingUpdate) {
+                                    TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
+                                        Text(stringResource(R.string.update_dialog_later))
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
             }

@@ -14,8 +14,9 @@ import com.vmapps.downloader.data.model.TransferItem
 import com.vmapps.downloader.data.prefs.AppSettings
 import com.vmapps.downloader.data.stats.DownloadStats
 import com.vmapps.downloader.data.stats.DownloadStatsCalculator
-import com.vmapps.downloader.engine.AppUpdater
 import com.vmapps.downloader.service.DownloadForegroundService
+import com.vmapps.downloader.update.AppUpdateChecker
+import com.vmapps.downloader.update.AppUpdateInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +39,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _updateStatus = MutableStateFlow("v${BuildConfig.VERSION_NAME} (installed)")
     val updateStatus: StateFlow<String> = _updateStatus
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+    val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate
+
+    private val _isDownloadingUpdate = MutableStateFlow(false)
+    val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate
+
+    private val _updateProgress = MutableStateFlow(0)
+    val updateProgress: StateFlow<Int> = _updateProgress
 
     val settings: StateFlow<AppSettings> = prefs.settings.stateIn(
         viewModelScope,
@@ -66,6 +76,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TransferFilter.ERRORS -> items.filter { it.state == DownloadState.ERROR || it.state == DownloadState.NEEDS_LINK }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        checkForUpdates(silent = true)
+    }
 
     fun selectFilter(filter: TransferFilter) { _selectedFilter.value = filter }
 
@@ -106,18 +120,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Toast.makeText(app, "Backup saved: ${outFile.name}", Toast.LENGTH_SHORT).show()
     }
 
-    fun checkForUpdates() = viewModelScope.launch {
-        _updateStatus.value = "Checking..."
-        val res = AppUpdater.checkLatest(BuildConfig.VERSION_NAME)
-        _updateStatus.value = res.fold(
-            onSuccess = {
-                if (it.isUpdateAvailable) {
-                    "New version v${it.latestVersion} available!"
+    fun dismissUpdateDialog() {
+        if (!_isDownloadingUpdate.value) {
+            _availableUpdate.value = null
+        }
+    }
+
+    fun checkForUpdates(silent: Boolean = false) = viewModelScope.launch {
+        if (!silent) _updateStatus.value = "Checking..."
+        val result = AppUpdateChecker.checkForUpdate(app)
+        result.fold(
+            onSuccess = { info ->
+                if (info != null) {
+                    _availableUpdate.value = info
+                    _updateStatus.value = "New version v${info.versionName} available!"
                 } else {
-                    "Up to date (v${it.currentVersion})"
+                    _updateStatus.value = "Up to date (v${BuildConfig.VERSION_NAME})"
                 }
             },
-            onFailure = { err -> err.localizedMessage ?: "Could not check updates" }
+            onFailure = { err ->
+                if (!silent) {
+                    _updateStatus.value = err.localizedMessage ?: "Could not check updates"
+                }
+            }
         )
+    }
+
+    fun startUpdateDownloadAndInstall() {
+        val info = _availableUpdate.value ?: return
+        if (_isDownloadingUpdate.value) return
+        viewModelScope.launch {
+            _isDownloadingUpdate.value = true
+            _updateProgress.value = 0
+            val res = AppUpdateChecker.downloadAndPrepareApk(app, info) { progress ->
+                _updateProgress.value = progress
+            }
+            _isDownloadingUpdate.value = false
+            res.fold(
+                onSuccess = { apkFile ->
+                    AppUpdateChecker.installOrRequestPermission(app, apkFile, info.versionCode)
+                },
+                onFailure = { err ->
+                    val hindi = AppUpdateChecker.isHindi(app)
+                    val msg = if (hindi) "अपडेट डाउनलोड नहीं हो सका" else "Could not download update"
+                    Toast.makeText(app, err.localizedMessage ?: msg, Toast.LENGTH_LONG).show()
+                }
+            )
+        }
     }
 }
