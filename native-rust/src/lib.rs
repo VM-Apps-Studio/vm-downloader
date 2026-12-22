@@ -66,7 +66,7 @@ fn parse_magnet_name(magnet: &str) -> String {
 fn get_or_init_session(output_dir: &str) -> Result<Arc<Session>, String> {
     {
         let guard = SESSION.lock();
-        if let Some((sess, ref dir)) = *guard {
+        if let Some((ref sess, ref dir)) = *guard {
             if dir == output_dir {
                 return Ok(sess.clone());
             }
@@ -182,7 +182,7 @@ pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeTo
                 "FINISHED"
             } else {
                 match st.state {
-                    TorrentStatsState::Initializing => "INITIALIZING",
+                    TorrentStatsState::Initializing { .. } => "INITIALIZING",
                     TorrentStatsState::Live => "DOWNLOADING",
                     TorrentStatsState::Paused => "PAUSED",
                     TorrentStatsState::Error => "ERROR",
