@@ -1,16 +1,97 @@
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
+use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent, Session, SessionOptions, TorrentStatsState};
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+use tokio::runtime::Runtime;
+
+static RUNTIME: Lazy<Runtime> = Lazy::new(|| {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("Failed to create Tokio runtime for VM Torrent Core")
+});
+
+static SESSION: Lazy<Mutex<Option<(Arc<Session>, String)>>> = Lazy::new(|| Mutex::new(None));
+static TORRENTS: Lazy<Mutex<HashMap<i64, (usize, Arc<ManagedTorrent>)>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+static NEXT_ID: AtomicI64 = AtomicI64::new(1);
+
+#[derive(Serialize)]
+struct StartResult {
+    ok: bool,
+    id: i64,
+    name: String,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct StatusSnapshot {
+    found: bool,
+    state: String,
+    name: String,
+    #[serde(rename = "progressBytes")]
+    progress_bytes: u64,
+    #[serde(rename = "totalBytes")]
+    total_bytes: u64,
+    #[serde(rename = "speedBps")]
+    speed_bps: u64,
+    peers: u64,
+    error: String,
+}
+
+fn to_jstring(env: &mut JNIEnv, s: &str) -> jstring {
+    env.new_string(s)
+        .map(|j| j.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+fn parse_magnet_name(magnet: &str) -> String {
+    if let Some(after) = magnet.split("dn=").nth(1) {
+        let raw = after.split('&').next().unwrap_or("torrent-download");
+        let decoded = raw.replace('+', " ");
+        if !decoded.trim().is_empty() {
+            return decoded;
+        }
+    }
+    "torrent-download".to_string()
+}
+
+fn get_or_init_session(output_dir: &str) -> Result<Arc<Session>, String> {
+    {
+        let guard = SESSION.lock();
+        if let Some((sess, ref dir)) = *guard {
+            if dir == output_dir {
+                return Ok(sess.clone());
+            }
+        }
+    }
+    let dir_path = PathBuf::from(output_dir);
+    let _ = std::fs::create_dir_all(&dir_path);
+    let sess = RUNTIME
+        .block_on(async {
+            let mut opts = SessionOptions::default();
+            opts.fastresume = true;
+            Session::new_with_opts(dir_path, opts).await
+        })
+        .map_err(|e| format!("Session init failed: {e}"))?;
+    let mut guard = SESSION.lock();
+    *guard = Some((sess.clone(), output_dir.to_string()));
+    Ok(sess)
+}
 
 #[no_mangle]
 pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeEngineVersion(
-    env: JNIEnv,
+    mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    let payload = r#"{"ok":true,"engine":"vm-core","version":"1.2.0"}"#;
-    env.new_string(payload)
-        .expect("Failed to allocate version string")
-        .into_raw()
+    to_jstring(&mut env, "VM Rust Core v2.2.0 (librqbit 9.1.0 · arm64-v8a)")
 }
 
 #[no_mangle]
@@ -20,32 +101,169 @@ pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativePa
     magnet: JString,
 ) -> jstring {
     let input: String = env.get_string(&magnet).map(|s| s.into()).unwrap_or_default();
-    let name = input
-        .split('&')
-        .find_map(|part| part.strip_prefix("dn="))
-        .unwrap_or("magnet-transfer")
-        .replace('+', " ");
-    env.new_string(name)
-        .expect("Failed to allocate magnet name")
-        .into_raw()
+    to_jstring(&mut env, &parse_magnet_name(&input))
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeIsAdBlocked(
+    _env: JNIEnv,
+    _class: JClass,
+    _url: JString,
+) -> jboolean {
+    JNI_FALSE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeStartTorrent(
     mut env: JNIEnv,
     _class: JClass,
-    url: JString,
+    magnet_j: JString,
+    out_dir_j: JString,
+) -> jstring {
+    let magnet: String = env.get_string(&magnet_j).map(|s| s.into()).unwrap_or_default();
+    let out_dir: String = env.get_string(&out_dir_j).map(|s| s.into()).unwrap_or_default();
+    let fallback_name = parse_magnet_name(&magnet);
+
+    let session = match get_or_init_session(&out_dir) {
+        Ok(s) => s,
+        Err(e) => {
+            let json = serde_json::to_string(&StartResult { ok: false, id: -1, name: fallback_name, error: e }).unwrap_or_default();
+            return to_jstring(&mut env, &json);
+        }
+    };
+
+    let add_res = RUNTIME.block_on(async {
+        let mut opts = AddTorrentOptions::default();
+        opts.overwrite = true;
+        session.add_torrent(AddTorrent::from_url(&magnet), Some(opts)).await
+    });
+
+    match add_res {
+        Ok(AddTorrentResponse::Added(rqbit_id, handle))
+        | Ok(AddTorrentResponse::AlreadyManaged(rqbit_id, handle)) => {
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            let name = handle.name().unwrap_or(fallback_name);
+            TORRENTS.lock().insert(id, (rqbit_id, handle));
+            let json = serde_json::to_string(&StartResult { ok: true, id, name, error: String::new() }).unwrap_or_default();
+            to_jstring(&mut env, &json)
+        }
+        Ok(AddTorrentResponse::ListOnly(_)) => {
+            let json = serde_json::to_string(&StartResult { ok: false, id: -1, name: fallback_name, error: "List-only response".into() }).unwrap_or_default();
+            to_jstring(&mut env, &json)
+        }
+        Err(e) => {
+            let json = serde_json::to_string(&StartResult { ok: false, id: -1, name: fallback_name, error: format!("{e}") }).unwrap_or_default();
+            to_jstring(&mut env, &json)
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeTorrentStatus(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: jlong,
+) -> jstring {
+    let entry = TORRENTS.lock().get(&id).map(|(_, h)| h.clone());
+    let snap = match entry {
+        None => StatusSnapshot {
+            found: false,
+            state: "MISSING".into(),
+            name: String::new(),
+            progress_bytes: 0,
+            total_bytes: 0,
+            speed_bps: 0,
+            peers: 0,
+            error: String::new(),
+        },
+        Some(handle) => {
+            let st = handle.stats();
+            let state_str = if st.finished {
+                "FINISHED"
+            } else {
+                match st.state {
+                    TorrentStatsState::Initializing => "INITIALIZING",
+                    TorrentStatsState::Live => "DOWNLOADING",
+                    TorrentStatsState::Paused => "PAUSED",
+                    TorrentStatsState::Error => "ERROR",
+                }
+            };
+            let (speed_bps, peers) = match st.live {
+                Some(live) => {
+                    let mbps = live.download_speed.mbps;
+                    let bps = (mbps * 1_000_000.0 / 8.0).max(0.0) as u64;
+                    let p = live.snapshot.peer_stats.live as u64;
+                    (bps, p)
+                }
+                None => (0, 0),
+            };
+            StatusSnapshot {
+                found: true,
+                state: state_str.into(),
+                name: handle.name().unwrap_or_default(),
+                progress_bytes: st.progress_bytes,
+                total_bytes: st.total_bytes,
+                speed_bps,
+                peers,
+                error: st.error.unwrap_or_default(),
+            }
+        }
+    };
+    let json = serde_json::to_string(&snap).unwrap_or_default();
+    to_jstring(&mut env, &json)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativePauseTorrent(
+    _env: JNIEnv,
+    _class: JClass,
+    id: jlong,
 ) -> jboolean {
-    let input: String = env.get_string(&url).map(|s| s.into()).unwrap_or_default();
-    let blocked = [
-        "doubleclick.net",
-        "googlesyndication.com",
-        "googleadservices.com",
-        "popads.net",
-        "taboola.com",
-        "outbrain.com",
-    ]
-    .iter()
-    .any(|d| input.contains(d));
-    if blocked { JNI_TRUE } else { JNI_FALSE }
+    let pair = {
+        let sess = SESSION.lock().as_ref().map(|(s, _)| s.clone());
+        let handle = TORRENTS.lock().get(&id).map(|(_, h)| h.clone());
+        sess.zip(handle)
+    };
+    if let Some((sess, handle)) = pair {
+        let ok = RUNTIME.block_on(async { sess.pause(&handle).await }).is_ok();
+        return if ok { JNI_TRUE } else { JNI_FALSE };
+    }
+    JNI_FALSE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeResumeTorrent(
+    _env: JNIEnv,
+    _class: JClass,
+    id: jlong,
+) -> jboolean {
+    let pair = {
+        let sess = SESSION.lock().as_ref().map(|(s, _)| s.clone());
+        let handle = TORRENTS.lock().get(&id).map(|(_, h)| h.clone());
+        sess.zip(handle)
+    };
+    if let Some((sess, handle)) = pair {
+        let ok = RUNTIME.block_on(async { sess.unpause(&handle).await }).is_ok();
+        return if ok { JNI_TRUE } else { JNI_FALSE };
+    }
+    JNI_FALSE
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeRemoveTorrent(
+    _env: JNIEnv,
+    _class: JClass,
+    id: jlong,
+    delete_files: jboolean,
+) -> jboolean {
+    let rqbit_id = TORRENTS.lock().remove(&id).map(|(rid, _)| rid);
+    let sess = SESSION.lock().as_ref().map(|(s, _)| s.clone());
+    if let (Some(s), Some(rid)) = (sess, rqbit_id) {
+        let del = delete_files == JNI_TRUE;
+        let ok = RUNTIME
+            .block_on(async { s.delete(librqbit::api::TorrentIdOrHash::Id(rid), del).await })
+            .is_ok();
+        return if ok { JNI_TRUE } else { JNI_FALSE };
+    }
+    JNI_FALSE
 }

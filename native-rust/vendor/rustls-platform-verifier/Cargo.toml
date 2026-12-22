@@ -1,0 +1,13 @@
+[package]
+name = "rustls-platform-verifier"
+version = "0.6.99"
+edition = "2021"
+description = "Drop-in Mozilla root verifier shim for Android builds"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+rustls = { version = "0.23.27", default-features = false, features = ["std"] }
+webpki-roots = "1"

@@ -30,6 +30,23 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Set up Rust (arm64-v8a target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native-rust
+
+      - name: Install cargo-ndk & build libvm_core.so (arm64-v8a)
+        run: |
+          cargo install cargo-ndk --locked
+          mkdir -p core-engine/src/main/jniLibs/arm64-v8a
+          cargo ndk -t arm64-v8a -o core-engine/src/main/jniLibs build --manifest-path native-rust/Cargo.toml --release
+          ls -lh core-engine/src/main/jniLibs/arm64-v8a/libvm_core.so
+
       - name: Decode persistent signing keystore (if configured)
         env:
           KEYSTORE_B64: ${{ secrets.VM_KEYSTORE_BASE64 }}

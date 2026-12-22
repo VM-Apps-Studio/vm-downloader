@@ -51,7 +51,7 @@
     <string name="guide_audio_title">Audio Downloads</string>
     <string name="guide_audio_sub">M4A, MP3, Opus from video links, JioSaavn, SoundCloud</string>
     <string name="guide_torrent_title">Torrent / Magnet Links</string>
-    <string name="guide_torrent_sub">Saves magnet links in queue and opens your torrent app</string>
+    <string name="guide_torrent_sub">In-app native BitTorrent (arm64-v8a · librqbit)</string>
     <string name="badge_fast_direct">FAST · Direct stream</string>
     <string name="badge_hd_merge">HD · Engine merge / convert</string>
 </resources>

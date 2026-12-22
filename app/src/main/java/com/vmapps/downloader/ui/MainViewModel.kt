@@ -25,6 +25,7 @@ import com.vmapps.downloader.engine.HttpLinkProber
 import com.vmapps.downloader.engine.MediaFormatOption
 import com.vmapps.downloader.engine.MediaProbeResult
 import com.vmapps.downloader.engine.JsEngineCheck
+import com.vmapps.downloader.engine.NativeTorrentManager
 import com.vmapps.downloader.engine.YtDlpRuntime
 import com.vmapps.downloader.engine.YtDlpVideoExtractor
 import com.vmapps.downloader.service.DownloadForegroundService
@@ -46,6 +47,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val dao = app.database.downloadDao()
     private val prefs = app.settingsRepository
     private val ytDlpExtractor = YtDlpVideoExtractor(app)
+    private val torrentManager = NativeTorrentManager(app, dao)
 
     private val _selectedFilter = MutableStateFlow(TransferFilter.ALL)
     val selectedFilter: StateFlow<TransferFilter> = _selectedFilter
@@ -128,12 +130,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val type = SmartLinkDetector.detect(cleanUrl)
         when (type) {
             DownloadType.TORRENT_MAGNET -> {
-                val msg = if (AppUpdateChecker.isHindi(app)) {
-                    "टोरेंट/मैग्नेट इंजन अगले नेटिव अपडेट में सक्रिय होगा।"
-                } else {
-                    "Torrent/magnet engine will be enabled with the native Rust library."
+                viewModelScope.launch {
+                    prefs.setUserShutdown(false)
+                    DownloadForegroundService.start(app)
+                    val id = UUID.randomUUID().toString()
+                    val res = torrentManager.enqueueMagnet(id, cleanUrl)
+                    res.onFailure { err ->
+                        _inputError.value = err.localizedMessage ?: "Torrent engine could not start"
+                    }
                 }
-                Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
             }
 
             DownloadType.VIDEO, DownloadType.CLOUD_LINK -> {
@@ -301,6 +306,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun pause(id: String) = viewModelScope.launch {
+        if (torrentManager.isManaged(id)) { torrentManager.pause(id); return@launch }
         ytDlpExtractor.cancel(id)
         engine.pause(id)
     }
@@ -308,10 +314,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resume(id: String) = viewModelScope.launch {
         prefs.setUserShutdown(false)
         DownloadForegroundService.start(app)
+        if (torrentManager.isManaged(id)) {
+            val url = dao.getById(id)?.url ?: return@launch
+            torrentManager.resume(id, url)
+            return@launch
+        }
         engine.resume(id)
     }
 
     fun remove(id: String) = viewModelScope.launch {
+        if (torrentManager.isManaged(id)) torrentManager.remove(id, deleteFiles = false)
         ytDlpExtractor.cancel(id)
         engine.remove(id, deleteFile = false)
     }

@@ -545,11 +545,6 @@ private fun TransferCard(
                     )
                 }
                 when {
-                    item.type == DownloadType.TORRENT_MAGNET -> {
-                        IconButton(onClick = onOpenMagnet) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = "Open magnet")
-                        }
-                    }
                     item.state == DownloadState.FINISHED && item.savePath.isNotBlank() -> {
                         IconButton(onClick = onOpen) {
                             Icon(Icons.Default.OpenInNew, contentDescription = "Open")
