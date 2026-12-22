@@ -24,6 +24,8 @@ import com.vmapps.downloader.engine.DirectFileProbe
 import com.vmapps.downloader.engine.HttpLinkProber
 import com.vmapps.downloader.engine.MediaFormatOption
 import com.vmapps.downloader.engine.MediaProbeResult
+import com.vmapps.downloader.engine.JsEngineCheck
+import com.vmapps.downloader.engine.YtDlpRuntime
 import com.vmapps.downloader.engine.YtDlpVideoExtractor
 import com.vmapps.downloader.service.DownloadForegroundService
 import com.vmapps.downloader.update.AppUpdateChecker
@@ -61,6 +63,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val directFileProbe: StateFlow<DirectFileProbe?> = _directFileProbe
 
     private val _updateStatus = MutableStateFlow("v${BuildConfig.VERSION_NAME} (installed)")
+    private val _ytDlpStatus = MutableStateFlow("yt-dlp: ready (tap to update)")
+    val ytDlpStatus: StateFlow<String> = _ytDlpStatus
     val updateStatus: StateFlow<String> = _updateStatus
 
     private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
@@ -319,6 +323,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissUpdateDialog() {
         if (!_isDownloadingUpdate.value) _availableUpdate.value = null
+    }
+
+    fun updateVideoEngine() = viewModelScope.launch {
+        _ytDlpStatus.value = "Updating yt-dlp..."
+        val res = YtDlpRuntime.updateEngine(app)
+        _ytDlpStatus.value = res.fold(
+            onSuccess = { msg -> "$msg · ${JsEngineCheck.statusLine(app)}" },
+            onFailure = { err -> err.localizedMessage ?: "yt-dlp update failed" }
+        )
     }
 
     fun checkForUpdates(silent: Boolean = false) = viewModelScope.launch {

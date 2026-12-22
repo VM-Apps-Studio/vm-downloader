@@ -2,16 +2,20 @@ package com.vmapps.downloader.engine
 
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Environment
 import com.vmapps.downloader.data.model.DownloadType
+import com.vmapps.downloader.data.model.SmartLinkDetector
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDL.UpdateChannel
 import com.yausername.youtubedl_android.YoutubeDLRequest
-import com.yausername.youtubedl_android.mapper.VideoInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import java.util.Locale
 
 object YtDlpRuntime {
     @Volatile
@@ -22,12 +26,29 @@ object YtDlpRuntime {
         return synchronized(this) {
             if (initialized) return@synchronized Result.success(Unit)
             runCatching {
-                YoutubeDL.getInstance().init(context.applicationContext)
-                runCatching { FFmpeg.getInstance().init(context.applicationContext) }
+                val appCtx = context.applicationContext
+                YoutubeDL.getInstance().init(appCtx)
+                runCatching { FFmpeg.getInstance().init(appCtx) }
                 initialized = true
             }
         }
     }
+
+    suspend fun updateEngine(context: Context): Result<String> = withContext(Dispatchers.IO) {
+        ensureInitialized(context).getOrElse { return@withContext Result.failure(it) }
+        runCatching {
+            val status = YoutubeDL.getInstance().updateYoutubeDL(context.applicationContext, UpdateChannel.STABLE)
+            val version = runCatching { YoutubeDL.getInstance().version(context.applicationContext) }.getOrNull().orEmpty()
+            when (status) {
+                YoutubeDL.UpdateStatus.DONE -> "Updated yt-dlp to $version"
+                YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "yt-dlp is up to date ($version)"
+                else -> "yt-dlp status: $status"
+            }
+        }
+    }
+
+    fun installedVersion(context: Context): String =
+        runCatching { YoutubeDL.getInstance().version(context.applicationContext) }.getOrNull() ?: "unknown"
 }
 
 class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractorBridge {
@@ -38,29 +59,58 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
     suspend fun probeMedia(pageUrl: String): Result<MediaProbeResult> =
         withContext(Dispatchers.IO) {
             val ctx = context ?: return@withContext Result.failure(
-                IllegalStateException("Context required to extract video formats")
+                IllegalStateException("App context is unavailable")
             )
+            if (isOffline(ctx)) {
+                return@withContext Result.failure(
+                    IllegalStateException("No internet connection. Please check your network and try again.")
+                )
+            }
             YtDlpRuntime.ensureInitialized(ctx).getOrElse { err ->
                 return@withContext Result.failure(
-                    IllegalStateException("Video engine failed to initialize: ${err.javaClass.simpleName}: ${err.message}")
+                    IllegalStateException("Video engine failed to start: ${err.javaClass.simpleName}: ${err.message}")
                 )
             }
 
+            val cleanUrl = pageUrl.trim()
+            val jsEngineReady = JsEngineCheck.isWorking(ctx)
+
             runCatching {
-                val request = YoutubeDLRequest(pageUrl.trim()).apply {
+                val request = YoutubeDLRequest(cleanUrl).apply {
+                    addOption("--dump-single-json")
                     addOption("--no-playlist")
+                    addOption("--socket-timeout", 20)
+                    addOption("--no-warnings")
+                    if (SmartLinkDetector.isInstagram(cleanUrl) || SmartLinkDetector.isPinterest(cleanUrl)) {
+                        addOption("--ignore-no-formats-error")
+                    }
+                    // Skip slow tv_samsung client on unsigned YouTube reads when QuickJS works
+                    if (jsEngineReady && SmartLinkDetector.isYouTube(cleanUrl)) {
+                        addOption("--extractor-args", "youtube:player_client=default,-tv_samsung")
+                    }
                 }
-                val info: VideoInfo = YoutubeDL.getInstance().getInfo(request)
-                val options = buildFormatOptions(info)
+
+                val response = YoutubeDL.getInstance().execute(request)
+                val out = response.out?.trim().orEmpty()
+                val jsonLine = out.lineSequence().lastOrNull { it.trimStart().startsWith("{") }
+                    ?: error(friendlyError(response.err.orEmpty(), cleanUrl, jsEngineReady))
+
+                val root = JSONObject(jsonLine)
+                val title = root.optString("title", "").ifBlank { "media_${System.currentTimeMillis()}" }
+                val uploader = root.optString("uploader", root.optString("channel", ""))
+                val duration = root.optLong("duration", 0L).coerceAtLeast(0L)
+                val formats = parseFormatsFromJson(root.optJSONArray("formats"))
 
                 MediaProbeResult(
-                    url = pageUrl.trim(),
-                    title = info.title?.takeIf { it.isNotBlank() } ?: "video_${System.currentTimeMillis()}",
-                    uploader = info.uploader.orEmpty(),
-                    durationSec = info.duration.toLong().coerceAtLeast(0L),
+                    url = cleanUrl,
+                    title = title,
+                    uploader = uploader,
+                    durationSec = duration,
                     isVideoSite = true,
-                    formats = options
+                    formats = formats
                 )
+            }.recoverCatching { err ->
+                throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineReady))
             }
         }
 
@@ -73,17 +123,17 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         onProgress: (percent: Int, etaSec: Long, line: String) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext Result.failure(
-            IllegalStateException("Context required to download video")
+            IllegalStateException("App context is unavailable")
         )
         YtDlpRuntime.ensureInitialized(ctx).getOrElse { return@withContext Result.failure(it) }
 
+        val cleanUrl = pageUrl.trim()
+        val jsEngineReady = JsEngineCheck.isWorking(ctx)
+
         runCatching {
             val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val baseDir = File(publicDownloads, "VMDownloader").apply {
-                if (!exists() && !mkdirs()) {
-                    // Fallback to app external dir if public dir cannot be created
-                }
-            }
+            val baseDir = File(publicDownloads, "VMDownloader")
+            baseDir.mkdirs()
             val safeBase = if (baseDir.exists() && baseDir.canWrite()) {
                 baseDir
             } else {
@@ -92,11 +142,19 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
 
             val mediaType = if (option.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
             val targetDir = SortByTypeManager.resolveTargetDirectory(safeBase, "x.${option.extension}", mediaType, sortByType)
-            val safeTitle = title.replace(Regex("[\\/:*?\"<>|]"), "_").take(80).ifBlank { "vm_media_${System.currentTimeMillis()}" }
+            val safeTitle = title
+                .replace(Regex("[\\/:*?\"<>|]"), "_")
+                .trim()
+                .take(80)
+                .ifBlank { "vm_media_${System.currentTimeMillis()}" }
 
-            val request = YoutubeDLRequest(pageUrl.trim()).apply {
+            val request = YoutubeDLRequest(cleanUrl).apply {
                 addOption("--no-playlist")
                 addOption("--no-mtime")
+                addOption("--socket-timeout", 25)
+                if (jsEngineReady && SmartLinkDetector.isYouTube(cleanUrl)) {
+                    addOption("--extractor-args", "youtube:player_client=default,-tv_samsung")
+                }
                 addOption("-o", File(targetDir, "$safeTitle.%(ext)s").absolutePath)
 
                 if (option.isAudioOnly) {
@@ -123,6 +181,8 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
 
             MediaScannerConnection.scanFile(ctx, arrayOf(created.absolutePath), null, null)
             created
+        }.recoverCatching { err ->
+            throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineReady))
         }
     }
 
@@ -130,35 +190,55 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
     }
 
-    private fun buildFormatOptions(info: VideoInfo): List<MediaFormatOption> {
-        val rawFormats = info.formats.orEmpty()
-        val videoHeights = rawFormats
-            .filter { (it.vcodec != null && it.vcodec != "none") && it.height > 0 }
-            .groupBy { it.height }
-            .toSortedMap(compareByDescending { it })
+    private fun parseFormatsFromJson(arr: JSONArray?): List<MediaFormatOption> {
+        val videoByHeight = sortedMapOf<Int, Long>(compareByDescending { it })
+        var bestAudioSize: Long? = null
+        var bestAudioAbr = 0.0
 
-        val result = mutableListOf<MediaFormatOption>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val f = arr.optJSONObject(i) ?: continue
+                val vcodec = f.optString("vcodec", "none")
+                val acodec = f.optString("acodec", "none")
+                val height = f.optInt("height", 0)
+                val size = f.optLong("filesize", -1L).takeIf { it > 0L }
+                    ?: f.optLong("filesize_approx", -1L).takeIf { it > 0L }
+                    ?: 0L
 
-        for ((height, list) in videoHeights) {
-            if (height !in setOf(2160, 1440, 1080, 720, 480, 360, 240, 144)) continue
-            val bestVideo = list.maxByOrNull { (it.fileSize.takeIf { s -> s > 0 } ?: it.fileSizeApproximate) }
-            val size = bestVideo?.let { it.fileSize.takeIf { s -> s > 0L } ?: it.fileSizeApproximate.takeIf { s -> s > 0L } }
+                if (vcodec != "none" && height in setOf(2160, 1440, 1080, 720, 480, 360, 240, 144)) {
+                    val prev = videoByHeight[height] ?: 0L
+                    if (size > prev || prev == 0L) videoByHeight[height] = size
+                }
+                if (acodec != "none" && vcodec == "none") {
+                    val abr = f.optDouble("abr", 0.0)
+                    if (abr >= bestAudioAbr) {
+                        bestAudioAbr = abr
+                        if (size > 0L) bestAudioSize = size
+                    }
+                }
+            }
+        }
+
+        val options = mutableListOf<MediaFormatOption>()
+
+        for ((height, videoSize) in videoByHeight) {
+            val totalEst = (videoSize + (bestAudioSize ?: 0L)).takeIf { it > 0L }
             val selector = "bestvideo[height<=$height][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$height]+bestaudio/best[height<=$height]/best"
-            result.add(
+            options.add(
                 MediaFormatOption(
                     formatId = "video_${height}p",
                     label = "Video · ${height}p (MP4)",
                     extension = "mp4",
                     isAudioOnly = false,
-                    approximateSizeBytes = size,
+                    approximateSizeBytes = totalEst,
                     height = height,
                     ytdlpFormatSelector = selector
                 )
             )
         }
 
-        if (result.isEmpty()) {
-            result.add(
+        if (options.isEmpty()) {
+            options.add(
                 MediaFormatOption(
                     formatId = "video_best",
                     label = "Video · Best Quality (MP4)",
@@ -169,43 +249,70 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             )
         }
 
-        val bestAudio = rawFormats
-            .filter { (it.acodec != null && it.acodec != "none") && (it.vcodec == null || it.vcodec == "none") }
-            .maxByOrNull { it.abr }
-        val audioSize = bestAudio?.let { it.fileSize.takeIf { s -> s > 0L } ?: it.fileSizeApproximate.takeIf { s -> s > 0L } }
-        val abrLabel = bestAudio?.abr?.takeIf { it > 0 }?.let { " · ${it.toInt()} kbps" }.orEmpty()
-
-        result.add(
+        val abrSuffix = if (bestAudioAbr > 0.0) " · ${bestAudioAbr.toInt()} kbps" else ""
+        options.add(
             MediaFormatOption(
                 formatId = "audio_mp3",
-                label = "Audio · MP3$abrLabel",
+                label = "Audio · MP3$abrSuffix",
                 extension = "mp3",
                 isAudioOnly = true,
-                approximateSizeBytes = audioSize,
+                approximateSizeBytes = bestAudioSize,
                 audioExtractFormat = "mp3"
             )
         )
-        result.add(
+        options.add(
             MediaFormatOption(
                 formatId = "audio_m4a",
-                label = "Audio · M4A$abrLabel",
+                label = "Audio · M4A$abrSuffix",
                 extension = "m4a",
                 isAudioOnly = true,
-                approximateSizeBytes = audioSize,
+                approximateSizeBytes = bestAudioSize,
                 audioExtractFormat = "m4a"
             )
         )
-        result.add(
+        options.add(
             MediaFormatOption(
                 formatId = "audio_opus",
-                label = "Audio · Opus$abrLabel",
+                label = "Audio · Opus$abrSuffix",
                 extension = "opus",
                 isAudioOnly = true,
-                approximateSizeBytes = audioSize,
+                approximateSizeBytes = bestAudioSize,
                 audioExtractFormat = "opus"
             )
         )
 
-        return result.sortedWith(compareBy<MediaFormatOption> { it.isAudioOnly }.thenByDescending { it.height ?: 0 })
+        return options
+    }
+
+    private fun friendlyError(raw: String, url: String, jsEngineReady: Boolean): String {
+        val lower = raw.lowercase()
+        val site = SmartLinkDetector.siteLabel(url)
+        return when {
+            lower.contains("sign in to confirm") || lower.contains("login required") || lower.contains("cookies") ->
+                "$site requires sign-in for this link. Try a public link."
+            lower.contains("private") || lower.contains("members-only") ->
+                "This $site video is private or restricted."
+            lower.contains("age") && lower.contains("confirm") ->
+                "This $site video is age-restricted."
+            lower.contains("video unavailable") || lower.contains("not available") ->
+                "This $site video is unavailable or deleted."
+            lower.contains("unsupported url") ->
+                "This link is not supported directly. Try opening it in the Browser tab."
+            lower.contains("no video formats") ->
+                "No downloadable video format was found on this $site post."
+            SmartLinkDetector.isYouTube(url) && !jsEngineReady ->
+                "YouTube JS engine (QuickJS) could not run on this phone."
+            raw.isBlank() ->
+                "Could not read this $site link. Try updating yt-dlp in Settings."
+            else -> raw.lineSequence().lastOrNull { it.isNotBlank() }?.take(180)
+                ?: "Could not read this link. Try updating yt-dlp in Settings."
+        }
+    }
+
+    private fun isOffline(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val net = cm.activeNetwork ?: return true
+        val caps = cm.getNetworkCapabilities(net) ?: return true
+        return !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 }

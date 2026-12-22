@@ -6,12 +6,26 @@ import java.util.Locale
 object SmartLinkDetector {
 
     private val videoHosts = setOf(
-        "youtube.com", "www.youtube.com", "youtu.be", "m.youtube.com",
+        "youtube.com", "www.youtube.com", "youtu.be", "m.youtube.com", "music.youtube.com",
         "instagram.com", "www.instagram.com",
+        "facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com", "fb.watch",
         "x.com", "twitter.com", "mobile.twitter.com",
-        "tiktok.com", "www.tiktok.com", "vm.tiktok.com",
-        "facebook.com", "www.facebook.com", "fb.watch",
-        "reddit.com", "www.reddit.com", "v.redd.it"
+        "tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com",
+        "reddit.com", "www.reddit.com", "old.reddit.com", "v.redd.it",
+        "vimeo.com", "www.vimeo.com",
+        "twitch.tv", "clips.twitch.tv",
+        "streamable.com", "tumblr.com", "linkedin.com", "rumble.com",
+        "bilibili.com", "b23.tv",
+        "jiosaavn.com", "saavn.com", "soundcloud.com", "on.soundcloud.com",
+        "bandcamp.com", "audiomack.com",
+        "snapchat.com", "story.snapchat.com",
+        "pinterest.com", "pin.it", "bsky.app",
+        "vk.com", "vk.ru", "vkvideo.ru", "flickr.com"
+    )
+
+    private val musicHosts = setOf(
+        "music.youtube.com", "jiosaavn.com", "saavn.com",
+        "soundcloud.com", "on.soundcloud.com", "bandcamp.com", "audiomack.com"
     )
 
     private val cloudHosts = setOf(
@@ -28,9 +42,9 @@ object SmartLinkDetector {
         if (trimmed.startsWith("magnet:", ignoreCase = true)) {
             return DownloadType.TORRENT_MAGNET
         }
-
-        val host = runCatching { URI(trimmed).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
-        val path = runCatching { URI(trimmed).path?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+        val host = uri?.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri?.path?.lowercase(Locale.ROOT).orEmpty()
         val ext = path.substringAfterLast('.', "")
 
         return when {
@@ -40,6 +54,42 @@ object SmartLinkDetector {
             ext in imageExtensions -> DownloadType.IMAGE
             ext in videoExtensions -> DownloadType.VIDEO
             else -> DownloadType.FILE
+        }
+    }
+
+    fun isYouTube(url: String): Boolean {
+        val host = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
+    }
+
+    fun isInstagram(url: String): Boolean {
+        val host = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return host == "instagram.com" || host.endsWith(".instagram.com")
+    }
+
+    fun isPinterest(url: String): Boolean {
+        val host = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return host == "pin.it" || host == "pinterest.com" || host.endsWith(".pinterest.com")
+    }
+
+    fun isMusicSite(url: String): Boolean {
+        val host = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return musicHosts.any { host == it || host.endsWith(".$it") }
+    }
+
+    fun siteLabel(url: String): String {
+        val host = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return when {
+            isYouTube(url) -> "YouTube"
+            isInstagram(url) -> "Instagram"
+            host.contains("facebook") || host == "fb.watch" -> "Facebook"
+            host == "x.com" || host.contains("twitter") -> "X / Twitter"
+            host.contains("tiktok") -> "TikTok"
+            host.contains("reddit") || host == "v.redd.it" -> "Reddit"
+            host.contains("jiosaavn") || host.contains("saavn") -> "JioSaavn"
+            host.contains("soundcloud") -> "SoundCloud"
+            isPinterest(url) -> "Pinterest"
+            else -> host.removePrefix("www.")
         }
     }
 

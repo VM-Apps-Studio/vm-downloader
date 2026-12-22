@@ -41,7 +41,9 @@
     <string name="status_fetching_formats">क्वालिटी जानकारी ला रहे हैं...</string>
     <string name="picker_video_section">वीडियो क्वालिटी</string>
     <string name="picker_audio_section">केवल ऑडियो</string>
+    <string name="setting_update_ytdlp">वीडियो इंजन अपडेट करें (yt-dlp)</string>
 </resources>
+
 
 
 

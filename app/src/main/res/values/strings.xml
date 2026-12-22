@@ -41,7 +41,9 @@
     <string name="status_fetching_formats">Fetching formats...</string>
     <string name="picker_video_section">Video Quality</string>
     <string name="picker_audio_section">Audio Only</string>
+    <string name="setting_update_ytdlp">Update Video Engine (yt-dlp)</string>
 </resources>
+
 
 
 

@@ -30,6 +30,7 @@ fun SettingsScreen(
     settings: AppSettings,
     stats: DownloadStats,
     updateStatus: String,
+    ytDlpStatus: String,
     onWifiOnly: (Boolean) -> Unit,
     onChargingOnly: (Boolean) -> Unit,
     onBootResume: (Boolean) -> Unit,
@@ -39,7 +40,8 @@ fun SettingsScreen(
     onBrowserPrivate: (Boolean) -> Unit,
     onDarkTheme: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onUpdateVideoEngine: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -72,6 +74,14 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
+                Text(
+                    text = ytDlpStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(onClick = onUpdateVideoEngine, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.setting_update_ytdlp))
+                }
             }
         }
 

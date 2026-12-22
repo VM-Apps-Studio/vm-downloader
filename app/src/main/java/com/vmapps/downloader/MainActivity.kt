@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
             val transfers by viewModel.transfers.collectAsState()
             val stats by viewModel.stats.collectAsState()
             val updateStatus by viewModel.updateStatus.collectAsState()
+            val ytDlpStatus by viewModel.ytDlpStatus.collectAsState()
             val availableUpdate by viewModel.availableUpdate.collectAsState()
             val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsState()
             val updateProgress by viewModel.updateProgress.collectAsState()
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
                                 settings = settings,
                                 stats = stats,
                                 updateStatus = updateStatus,
+                                ytDlpStatus = ytDlpStatus,
                                 onWifiOnly = viewModel::setWifiOnly,
                                 onChargingOnly = viewModel::setChargingOnly,
                                 onBootResume = viewModel::setBootResume,
@@ -144,7 +146,8 @@ class MainActivity : ComponentActivity() {
                                 onBrowserPrivate = viewModel::setBrowserPrivate,
                                 onDarkTheme = viewModel::setDarkTheme,
                                 onExportBackup = viewModel::exportBackup,
-                                onCheckUpdates = { viewModel.checkForUpdates(silent = false) }
+                                onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
+                                onUpdateVideoEngine = viewModel::updateVideoEngine
                             )
                         }
                     }
