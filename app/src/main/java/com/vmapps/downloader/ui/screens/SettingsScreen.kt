@@ -36,8 +36,6 @@ fun SettingsScreen(
     onBootResume: (Boolean) -> Unit,
     onSortByType: (Boolean) -> Unit,
     onBoostMode: (Boolean) -> Unit,
-    onBrowserAdBlock: (Boolean) -> Unit,
-    onBrowserPrivate: (Boolean) -> Unit,
     onDarkTheme: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -92,8 +90,6 @@ fun SettingsScreen(
                 SettingToggleRow(stringResource(R.string.setting_boot_resume), settings.autoResumeOnBoot, onBootResume)
                 SettingToggleRow(stringResource(R.string.setting_sort_by_type), settings.sortByType, onSortByType)
                 SettingToggleRow(stringResource(R.string.setting_boost_mode), settings.boostMode, onBoostMode)
-                SettingToggleRow(stringResource(R.string.setting_browser_adblock), settings.browserAdBlock, onBrowserAdBlock)
-                SettingToggleRow(stringResource(R.string.setting_browser_private), settings.browserPrivateMode, onBrowserPrivate)
                 SettingToggleRow(stringResource(R.string.setting_dark_theme), settings.darkTheme, onDarkTheme)
             }
         }

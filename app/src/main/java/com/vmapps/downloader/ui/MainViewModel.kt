@@ -266,6 +266,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun openTorrentMagnet(url: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            app.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(app, "No torrent app installed to open this magnet link.", Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun openDownloadedFile(item: TransferItem) {
         val path = item.savePath
         if (path.isBlank()) return

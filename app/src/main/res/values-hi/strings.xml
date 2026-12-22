@@ -42,7 +42,20 @@
     <string name="picker_video_section">वीडियो क्वालिटी</string>
     <string name="picker_audio_section">केवल ऑडियो</string>
     <string name="setting_update_ytdlp">वीडियो इंजन अपडेट करें (yt-dlp)</string>
+    <string name="action_clear">साफ़ करें</string>
+    <string name="action_paste">पेस्ट</string>
+    <string name="btn_fetch_formats">वीडियो व ऑडियो विकल्प देखें</string>
+    <string name="btn_add_magnet">मैग्नेट लिंक जोड़ें</string>
+    <string name="guide_video_title">वीडियो डाउनलोड</string>
+    <string name="guide_video_sub">YouTube, Instagram, Facebook, X, TikTok, Reddit, Vimeo</string>
+    <string name="guide_audio_title">ऑडियो डाउनलोड</string>
+    <string name="guide_audio_sub">M4A, MP3, Opus — वीडियो लिंक, JioSaavn, SoundCloud से</string>
+    <string name="guide_torrent_title">टोरेंट / मैग्नेट लिंक</string>
+    <string name="guide_torrent_sub">मैग्नेट लिंक सहेजता है और आपके टोरेंट ऐप में खोलता है</string>
+    <string name="badge_fast_direct">FAST · सीधा डाउनलोड</string>
+    <string name="badge_hd_merge">HD · मर्ज / कन्वर्ट</string>
 </resources>
+
 
 
 

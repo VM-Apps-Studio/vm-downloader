@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,8 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.vmapps.downloader.ui.MainViewModel
-import com.vmapps.downloader.ui.screens.BrowserScreen
-import com.vmapps.downloader.ui.screens.DiscoverScreen
 import com.vmapps.downloader.ui.screens.DownloadsScreen
 import com.vmapps.downloader.ui.screens.SettingsScreen
 import com.vmapps.downloader.ui.theme.VmDownloaderTheme
@@ -45,7 +41,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Automatically resume cached APK install after returning from Install Unknown Apps settings
         AppUpdateChecker.resumePendingInstallIfReady(this)
     }
 
@@ -80,18 +75,6 @@ class MainActivity : ComponentActivity() {
                             NavigationBarItem(
                                 selected = tab == 1,
                                 onClick = { tab = 1 },
-                                icon = { Icon(Icons.Default.Search, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_discover)) }
-                            )
-                            NavigationBarItem(
-                                selected = tab == 2,
-                                onClick = { tab = 2 },
-                                icon = { Icon(Icons.Default.Public, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_browser)) }
-                            )
-                            NavigationBarItem(
-                                selected = tab == 3,
-                                onClick = { tab = 3 },
                                 icon = { Icon(Icons.Default.Settings, contentDescription = null) },
                                 label = { Text(stringResource(R.string.tab_settings)) }
                             )
@@ -114,23 +97,10 @@ class MainActivity : ComponentActivity() {
                                 onConfirmDirectFile = { probe -> viewModel.startDirectDownload(probe.url, probe.fileName) },
                                 onDismissDirectProbe = viewModel::dismissDirectFileProbe,
                                 onOpenFile = viewModel::openDownloadedFile,
+                                onOpenMagnet = viewModel::openTorrentMagnet,
                                 onPause = viewModel::pause,
                                 onResume = viewModel::resume,
                                 onRemove = viewModel::remove
-                            )
-                            1 -> DiscoverScreen(
-                                onQueueLink = { url ->
-                                    viewModel.analyzeOrAddLink(url)
-                                    tab = 0
-                                }
-                            )
-                            2 -> BrowserScreen(
-                                adBlockEnabled = settings.browserAdBlock,
-                                privateMode = settings.browserPrivateMode,
-                                onSaveFoundUrl = { url ->
-                                    viewModel.analyzeOrAddLink(url)
-                                    tab = 0
-                                }
                             )
                             else -> SettingsScreen(
                                 settings = settings,
@@ -142,8 +112,6 @@ class MainActivity : ComponentActivity() {
                                 onBootResume = viewModel::setBootResume,
                                 onSortByType = viewModel::setSortByType,
                                 onBoostMode = viewModel::setBoostMode,
-                                onBrowserAdBlock = viewModel::setBrowserAdBlock,
-                                onBrowserPrivate = viewModel::setBrowserPrivate,
                                 onDarkTheme = viewModel::setDarkTheme,
                                 onExportBackup = viewModel::exportBackup,
                                 onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
@@ -156,9 +124,7 @@ class MainActivity : ComponentActivity() {
                     if (pendingUpdate != null) {
                         AlertDialog(
                             onDismissRequest = { viewModel.dismissUpdateDialog() },
-                            title = {
-                                Text(text = stringResource(R.string.update_dialog_title))
-                            },
+                            title = { Text(text = stringResource(R.string.update_dialog_title)) },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text(

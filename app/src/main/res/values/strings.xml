@@ -42,7 +42,20 @@
     <string name="picker_video_section">Video Quality</string>
     <string name="picker_audio_section">Audio Only</string>
     <string name="setting_update_ytdlp">Update Video Engine (yt-dlp)</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_paste">Paste</string>
+    <string name="btn_fetch_formats">Fetch Video &amp; Audio</string>
+    <string name="btn_add_magnet">Add Magnet Link</string>
+    <string name="guide_video_title">Video Downloads</string>
+    <string name="guide_video_sub">YouTube, Instagram, Facebook, X, TikTok, Reddit, Vimeo</string>
+    <string name="guide_audio_title">Audio Downloads</string>
+    <string name="guide_audio_sub">M4A, MP3, Opus from video links, JioSaavn, SoundCloud</string>
+    <string name="guide_torrent_title">Torrent / Magnet Links</string>
+    <string name="guide_torrent_sub">Saves magnet links in queue and opens your torrent app</string>
+    <string name="badge_fast_direct">FAST · Direct stream</string>
+    <string name="badge_hd_merge">HD · Engine merge / convert</string>
 </resources>
+
 
 
 
