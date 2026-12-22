@@ -23,7 +23,7 @@ object YtDlpRuntime {
             if (initialized) return@synchronized Result.success(Unit)
             runCatching {
                 YoutubeDL.getInstance().init(context.applicationContext)
-                FFmpeg.getInstance().init(context.applicationContext)
+                runCatching { FFmpeg.getInstance().init(context.applicationContext) }
                 initialized = true
             }
         }
@@ -42,7 +42,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             )
             YtDlpRuntime.ensureInitialized(ctx).getOrElse { err ->
                 return@withContext Result.failure(
-                    IllegalStateException("Video engine failed to initialize: ${err.localizedMessage}")
+                    IllegalStateException("Video engine failed to initialize: ${err.javaClass.simpleName}: ${err.message}")
                 )
             }
 
