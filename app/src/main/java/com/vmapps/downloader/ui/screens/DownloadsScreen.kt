@@ -195,10 +195,11 @@ private fun TransferCard(
                 )
             }
 
-            if (!item.errorHint.isNullOrBlank()) {
+            val hint = item.errorHint
+            if (!hint.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = item.errorHint,
+                    text = hint,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
