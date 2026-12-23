@@ -91,6 +91,8 @@
     <string name="action_copy_to_folder">Copy to folder</string>
     <string name="action_share">Share</string>
     <string name="hint_paste_link_short">Paste link or magnet</string>
+    <string name="playlist_video_preset_label">Video quality (auto-fallback if unavailable)</string>
+    <string name="playlist_custom_quality">Choose exact quality</string>
 </resources>
 
 

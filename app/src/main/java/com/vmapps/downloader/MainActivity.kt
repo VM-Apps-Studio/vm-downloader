@@ -169,7 +169,8 @@ class MainActivity : ComponentActivity() {
                                     viewModel.startMediaFormatDownload(probe, opt, customName)
                                 },
                                 onDismissPlaylist = viewModel::dismissPlaylistProbe,
-                                onConfirmPlaylist = viewModel::enqueuePlaylistBatch,
+                                onConfirmPlaylist = viewModel::enqueuePlaylistMixedBatch,
+                                onInspectPlaylistItem = viewModel::probeSingleFromPlaylist,
                                 onConfirmDirectFile = { probe -> viewModel.startDirectDownload(probe.url, probe.fileName) },
                                 onDismissDirectProbe = viewModel::dismissDirectFileProbe,
                                 onOpenFile = viewModel::openDownloadedFile,

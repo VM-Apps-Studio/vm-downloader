@@ -57,13 +57,16 @@ enum class DownloadSortOrder {
 }
 
 enum class BatchQualityPreset(val label: String, val extension: String, val isAudioOnly: Boolean, val formatSelector: String, val audioFormat: String?) {
+    V2160("4K MP4", "mp4", false, "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]/best", null),
+    V1440("2K MP4", "mp4", false, "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]/best", null),
+    V1080("1080p MP4", "mp4", false, "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]/best", null),
     V720("720p MP4", "mp4", false, "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best", null),
     V480("480p MP4", "mp4", false, "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best", null),
     V360("360p MP4", "mp4", false, "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/best", null),
     VBEST("Best MP4", "mp4", false, "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best", null),
-    M4A("M4A Audio", "m4a", true, "bestaudio/best", "m4a"),
-    MP3("MP3 Audio", "mp3", true, "bestaudio/best", "mp3"),
-    OPUS("Opus Audio", "opus", true, "bestaudio/best", "opus")
+    M4A("M4A", "m4a", true, "bestaudio/best", "m4a"),
+    MP3("MP3", "mp3", true, "bestaudio/best", "mp3"),
+    OPUS("Opus", "opus", true, "bestaudio/best", "opus")
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -439,6 +442,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
+        }
+    }
+
+
+    fun enqueuePlaylistMixedBatch(items: List<Pair<PlaylistEntry, BatchQualityPreset>>) {
+        _playlistProbe.value = null
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            prefs.setUserShutdown(false)
+            DownloadForegroundService.start(app)
+            val tasks = items.map { (entry, preset) ->
+                val id = UUID.randomUUID().toString()
+                val mediaType = if (preset.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
+                val safeName = "${entry.title.replace(Regex("[\\/:*?\"<>|]"), "_").take(80)}.${preset.extension}"
+                val option = MediaFormatOption(
+                    formatId = "batch_${preset.name.lowercase()}",
+                    label = preset.label,
+                    extension = preset.extension,
+                    isAudioOnly = preset.isAudioOnly,
+                    ytdlpFormatSelector = preset.formatSelector,
+                    audioExtractFormat = preset.audioFormat,
+                    requiresMergeOrTranscode = true
+                )
+                val initial = TransferItem(
+                    id = id,
+                    url = entry.url,
+                    fileName = safeName,
+                    savePath = "",
+                    type = mediaType,
+                    state = DownloadState.QUEUED,
+                    downloadedBytes = 0L,
+                    totalBytes = -1L,
+                    errorHint = if (AppUpdateChecker.isHindi(app)) "क्यू में प्रतीक्षा (अधिकतम 2 एक साथ)" else "Waiting in queue (max $maxConcurrentMediaDownloads active)"
+                )
+                dao.upsert(DownloadEntity.fromDomain(initial))
+                listOf(id, entry, safeName, option, mediaType)
+            }
+            val addedMsg = if (AppUpdateChecker.isHindi(app)) {
+                "${tasks.size} आइटम क्यू में जोड़े गए (एक साथ अधिकतम 2 चलेंगे)"
+            } else {
+                "Queued ${tasks.size} items (max $maxConcurrentMediaDownloads at a time)"
+            }
+            Toast.makeText(app, addedMsg, Toast.LENGTH_SHORT).show()
+
+            tasks.forEach { tuple ->
+                val id = tuple[0] as String
+                val entry = tuple[1] as PlaylistEntry
+                val safeName = tuple[2] as String
+                val option = tuple[3] as MediaFormatOption
+                val mediaType = tuple[4] as DownloadType
+                viewModelScope.launch {
+                    enqueueQueuedMediaTask(
+                        id = id,
+                        pageUrl = entry.url,
+                        title = entry.title,
+                        safeName = safeName,
+                        option = option,
+                        mediaType = mediaType,
+                        totalEstimate = -1L,
+                        showToastOnFinish = false
+                    )
+                }
+            }
+        }
+    }
+
+    fun probeSingleFromPlaylist(entry: PlaylistEntry) {
+        refreshMobileDataState()
+        _quickSheetUrl.value = entry.url
+        _mediaProbe.value = null
+        _inputError.value = null
+        viewModelScope.launch {
+            _isAnalyzing.value = true
+            val res = ytDlpExtractor.probeMedia(entry.url)
+            _isAnalyzing.value = false
+            res.fold(
+                onSuccess = { probe -> _mediaProbe.value = probe },
+                onFailure = { err ->
+                    _inputError.value = err.localizedMessage ?: "Could not fetch video formats"
+                }
+            )
         }
     }
 

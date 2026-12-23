@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.FileCopy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
@@ -128,7 +130,8 @@ fun DownloadsScreen(
     onDismissQuickSheet: () -> Unit,
     onPickMediaFormat: (MediaProbeResult, MediaFormatOption, String?) -> Unit,
     onDismissPlaylist: () -> Unit,
-    onConfirmPlaylist: (List<PlaylistEntry>, BatchQualityPreset) -> Unit,
+    onConfirmPlaylist: (List<Pair<PlaylistEntry, BatchQualityPreset>>) -> Unit,
+    onInspectPlaylistItem: (PlaylistEntry) -> Unit,
     onConfirmDirectFile: (DirectFileProbe) -> Unit,
     onDismissDirectProbe: () -> Unit,
     onOpenFile: (TransferItem) -> Unit,
@@ -612,7 +615,8 @@ fun DownloadsScreen(
         PlaylistSelectionDialog(
             playlist = playlistProbe,
             onDismiss = onDismissPlaylist,
-            onDownload = onConfirmPlaylist
+            onDownload = onConfirmPlaylist,
+            onInspectItem = onInspectPlaylistItem
         )
     }
 
@@ -1168,12 +1172,22 @@ private fun formatDuration(totalSec: Long): String {
 private fun PlaylistSelectionDialog(
     playlist: PlaylistProbeResult,
     onDismiss: () -> Unit,
-    onDownload: (List<PlaylistEntry>, BatchQualityPreset) -> Unit
+    onDownload: (List<Pair<PlaylistEntry, BatchQualityPreset>>) -> Unit,
+    onInspectItem: (PlaylistEntry) -> Unit
 ) {
     var selectedIds by remember(playlist.playlistUrl) {
         mutableStateOf(playlist.entries.map { it.id }.toSet())
     }
-    var selectedPreset by remember { mutableStateOf(BatchQualityPreset.V720) }
+    var itemAudioIds by remember(playlist.playlistUrl) {
+        mutableStateOf(setOf<String>())
+    }
+    var videoPreset by remember { mutableStateOf(BatchQualityPreset.V1080) }
+    var audioPreset by remember { mutableStateOf(BatchQualityPreset.MP3) }
+    var showVideoMenu by remember { mutableStateOf(false) }
+    var showAudioMenu by remember { mutableStateOf(false) }
+
+    val videoPresets = remember { BatchQualityPreset.entries.filter { !it.isAudioOnly } }
+    val audioPresets = remember { BatchQualityPreset.entries.filter { it.isAudioOnly } }
     val selectedEntries = playlist.entries.filter { it.id in selectedIds }
 
     Dialog(
@@ -1183,16 +1197,17 @@ private fun PlaylistSelectionDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp),
-            shape = RoundedCornerShape(20.dp),
+                .padding(horizontal = 14.dp, vertical = 20.dp),
+            shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             tonalElevation = 6.dp
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1208,7 +1223,7 @@ private fun PlaylistSelectionDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${playlist.entries.size} videos · ${stringResource(R.string.playlist_queue_limit_note)}",
+                            text = "${playlist.entries.size} items · ${stringResource(R.string.playlist_queue_limit_note)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1218,35 +1233,119 @@ private fun PlaylistSelectionDialog(
                     }
                 }
 
-                // Batch Quality Preset Selector
-                Text(
-                    text = stringResource(R.string.playlist_quality_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(BatchQualityPreset.entries) { preset ->
-                        FilterChip(
-                            selected = selectedPreset == preset,
-                            onClick = { selectedPreset = preset },
-                            label = { Text(preset.label) }
-                        )
+                // 2 sleek side-by-side dropdown pills (no horizontal swipe, all options visible on tap)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Video quality dropdown pill
+                    Box(modifier = Modifier.weight(1.2f)) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showVideoMenu = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.VideoFile, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(videoPreset.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                }
+                                Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showVideoMenu, onDismissRequest = { showVideoMenu = false }) {
+                            videoPresets.forEach { preset ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = preset.label,
+                                            fontWeight = if (preset == videoPreset) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (preset == videoPreset) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        videoPreset = preset
+                                        showVideoMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Audio format dropdown pill
+                    Box(modifier = Modifier.weight(1f)) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showAudioMenu = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.AudioFile, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(audioPreset.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+                                }
+                                Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        DropdownMenu(expanded = showAudioMenu, onDismissRequest = { showAudioMenu = false }) {
+                            audioPresets.forEach { preset ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = preset.label,
+                                            fontWeight = if (preset == audioPreset) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (preset == audioPreset) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    },
+                                    onClick = {
+                                        audioPreset = preset
+                                        showAudioMenu = false
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Select All / Clear controls
+                // Select All / Clear / All Audio quick toggles
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${selectedIds.size} / ${playlist.entries.size} selected",
+                        text = "${selectedIds.size}/${playlist.entries.size}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Bold
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(onClick = { itemAudioIds = emptySet() }) {
+                            Icon(Icons.Default.VideoFile, null, modifier = Modifier.size(16.dp))
+                        }
+                        TextButton(onClick = { itemAudioIds = playlist.entries.map { it.id }.toSet() }) {
+                            Icon(Icons.Default.AudioFile, null, modifier = Modifier.size(16.dp))
+                        }
                         TextButton(onClick = { selectedIds = playlist.entries.map { it.id }.toSet() }) {
                             Text(stringResource(R.string.playlist_select_all))
                         }
@@ -1256,17 +1355,18 @@ private fun PlaylistSelectionDialog(
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                // Scrollable entry list
+                // Scrollable entry list with per-item Video/Audio toggle & Tune live quality peek
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
+                        .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(playlist.entries, key = { it.id }) { entry ->
                         val checked = entry.id in selectedIds
+                        val isAudioMode = entry.id in itemAudioIds
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1274,7 +1374,7 @@ private fun PlaylistSelectionDialog(
                                 .clickable {
                                     selectedIds = if (checked) selectedIds - entry.id else selectedIds + entry.id
                                 }
-                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -1282,7 +1382,7 @@ private fun PlaylistSelectionDialog(
                                 contentDescription = null,
                                 tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = entry.title,
@@ -1290,19 +1390,44 @@ private fun PlaylistSelectionDialog(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                if (entry.durationSec > 0L) {
-                                    Text(
-                                        text = formatDuration(entry.durationSec),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = buildString {
+                                        if (entry.durationSec > 0L) append(formatDuration(entry.durationSec) + " · ")
+                                        append(if (isAudioMode) audioPreset.label else videoPreset.label)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isAudioMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    itemAudioIds = if (isAudioMode) itemAudioIds - entry.id else itemAudioIds + entry.id
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isAudioMode) Icons.Default.AudioFile else Icons.Default.VideoFile,
+                                    contentDescription = if (isAudioMode) "Audio" else "Video",
+                                    tint = if (isAudioMode) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { onInspectItem(entry) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = stringResource(R.string.playlist_custom_quality),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1310,16 +1435,24 @@ private fun PlaylistSelectionDialog(
                 ) {
                     OutlinedButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f)
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.weight(1f).height(42.dp)
                     ) {
                         Text(stringResource(R.string.btn_not_now))
                     }
                     Button(
-                        onClick = { onDownload(selectedEntries, selectedPreset) },
+                        onClick = {
+                            val pairs = selectedEntries.map { entry ->
+                                val preset = if (entry.id in itemAudioIds) audioPreset else videoPreset
+                                entry to preset
+                            }
+                            onDownload(pairs)
+                        },
                         enabled = selectedEntries.isNotEmpty(),
-                        modifier = Modifier.weight(1.6f)
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.weight(1.6f).height(42.dp)
                     ) {
-                        Text(stringResource(R.string.playlist_download_selected, selectedEntries.size))
+                        Text(stringResource(R.string.playlist_download_selected, selectedEntries.size), fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
