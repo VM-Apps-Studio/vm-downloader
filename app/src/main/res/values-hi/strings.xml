@@ -90,6 +90,7 @@
     <string name="action_move_to_folder">फ़ोल्डर में मूव करें</string>
     <string name="action_copy_to_folder">फ़ोल्डर में कॉपी करें</string>
     <string name="action_share">शेयर करें</string>
+    <string name="hint_paste_link_short">लिंक या मैग्नेट पेस्ट करें</string>
 </resources>
 
 

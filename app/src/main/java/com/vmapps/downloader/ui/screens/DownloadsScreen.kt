@@ -441,7 +441,9 @@ fun DownloadsScreen(
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
             onDismissRequest = onDismissQuickSheet,
-            sheetState = sheetState
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface
         ) {
             Column(
                 modifier = Modifier
@@ -583,6 +585,8 @@ fun DownloadsScreen(
     if (isProbingPlaylist) {
         AlertDialog(
             onDismissRequest = onDismissPlaylist,
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(stringResource(R.string.playlist_loading_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -626,6 +630,8 @@ fun DownloadsScreen(
     if (directFileProbe != null) {
         AlertDialog(
             onDismissRequest = onDismissDirectProbe,
+            shape = RoundedCornerShape(24.dp),
+            containerColor = MaterialTheme.colorScheme.surface,
             title = { Text(text = directFileProbe.fileName, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -909,7 +915,11 @@ private fun AddLinkDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.action_add_link)) },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(stringResource(R.string.action_add_link), fontWeight = FontWeight.SemiBold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -917,13 +927,14 @@ private fun AddLinkDialog(
                     onValueChange = { text = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text(stringResource(R.string.hint_paste_link)) },
+                    shape = RoundedCornerShape(14.dp),
+                    label = { Text(stringResource(R.string.hint_paste_link_short), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     trailingIcon = {
                         IconButton(onClick = {
                             val clip = clipboard.getText()?.text?.trim().orEmpty()
                             if (clip.isNotBlank()) text = clip
                         }) {
-                            Icon(Icons.Default.ContentPaste, contentDescription = stringResource(R.string.action_paste))
+                            Icon(Icons.Default.ContentPaste, contentDescription = stringResource(R.string.action_paste), tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 )
@@ -933,13 +944,18 @@ private fun AddLinkDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onSubmit(text) }, enabled = text.isNotBlank()) {
-                Text(stringResource(R.string.btn_download))
+            Button(
+                onClick = { onSubmit(text) },
+                enabled = text.isNotBlank(),
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.height(40.dp)
+            ) {
+                Text(stringResource(R.string.btn_download), fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.btn_not_now))
+                Text(stringResource(R.string.btn_not_now), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

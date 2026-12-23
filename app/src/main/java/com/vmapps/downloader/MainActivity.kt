@@ -214,6 +214,8 @@ class MainActivity : ComponentActivity() {
                     if (pendingUpdate != null) {
                         AlertDialog(
                             onDismissRequest = { viewModel.dismissUpdateDialog() },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                            containerColor = MaterialTheme.colorScheme.surface,
                             title = { Text(text = stringResource(R.string.update_dialog_title)) },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
