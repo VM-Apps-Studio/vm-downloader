@@ -84,6 +84,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.vmapps.downloader.R
@@ -1087,23 +1088,46 @@ private fun TransferCard(
         DownloadType.TORRENT_MAGNET -> Icons.Default.Link
         else -> Icons.Default.InsertDriveFile
     }
+    val extBadge = remember(item.fileName, item.savePath, item.type) {
+        val ext = java.io.File(item.savePath.ifBlank { item.fileName }).extension.uppercase()
+        ext.takeIf { it.length in 2..5 } ?: when (item.type) {
+            DownloadType.TORRENT_MAGNET -> "TORRENT"
+            else -> item.type.name
+        }
+    }
+    val metaLine = remember(item.state, item.downloadedBytes, item.totalBytes, item.speedBytesPerSec, extBadge) {
+        when (item.state) {
+            DownloadState.FINISHED -> "$extBadge · ${formatBytes(maxOf(item.totalBytes, item.downloadedBytes))}"
+            DownloadState.DOWNLOADING -> buildString {
+                append(formatBytes(item.downloadedBytes))
+                if (item.totalBytes > 0L) append(" / ${formatBytes(item.totalBytes)}")
+                if (item.speedBytesPerSec > 0L) append(" · ${formatBytes(item.speedBytesPerSec)}/s")
+            }
+            else -> buildString {
+                append("$extBadge · ${item.state.name}")
+                if (item.downloadedBytes > 0L) append(" · ${formatBytes(item.downloadedBytes)}")
+            }
+        }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(enabled = item.state == DownloadState.FINISHED && item.savePath.isNotBlank()) { onOpen() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            // Row 1: Full-width title row (nearly 2x more characters visible!)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(
                             if (item.state == DownloadState.ERROR) MaterialTheme.colorScheme.errorContainer
-                            else MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1112,103 +1136,128 @@ private fun TransferCard(
                         contentDescription = null,
                         tint = if (item.state == DownloadState.ERROR) MaterialTheme.colorScheme.onErrorContainer
                         else MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.fileName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "${item.type.name} · ${item.state.name} · ${formatBytes(item.downloadedBytes)}" +
-                            if (item.totalBytes > 0L) " / ${formatBytes(item.totalBytes)}" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                when {
-                    item.state == DownloadState.FINISHED && item.savePath.isNotBlank() -> {
-                        val playable = isPlayableMedia(item)
-                        IconButton(onClick = onOpen) {
-                            Icon(
-                                imageVector = if (playable) Icons.Default.PlayArrow else Icons.Default.OpenInNew,
-                                contentDescription = if (playable) "Play" else "Open",
-                                tint = if (playable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    item.state == DownloadState.DOWNLOADING || item.state == DownloadState.QUEUED -> {
-                        IconButton(onClick = onPause) { Icon(Icons.Default.Pause, contentDescription = "Pause") }
-                    }
-                    item.state == DownloadState.ERROR -> {
-                        IconButton(onClick = onResume) { Icon(Icons.Default.Refresh, contentDescription = "Retry") }
-                    }
-                    item.state != DownloadState.FINISHED -> {
-                        IconButton(onClick = onResume) { Icon(Icons.Default.PlayArrow, contentDescription = "Resume") }
-                    }
-                }
-                if (isSingleFile) {
-                    Box {
-                        IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_more))
-                        }
-                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
-                                text = { Text(stringResource(R.string.action_move_to_folder)) },
-                                onClick = {
-                                    showMenu = false
-                                    onMove()
-                                }
-                            )
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Default.FileCopy, contentDescription = null) },
-                                text = { Text(stringResource(R.string.action_copy_to_folder)) },
-                                onClick = {
-                                    showMenu = false
-                                    onCopy()
-                                }
-                            )
-                            DropdownMenuItem(
-                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                                text = { Text(stringResource(R.string.action_share)) },
-                                onClick = {
-                                    showMenu = false
-                                    onShare()
-                                }
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Remove") }
-            }
-
-            if (item.totalBytes > 0L && item.state != DownloadState.FINISHED) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
-            }
-
-            if (item.speedBytesPerSec > 0L) {
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "${formatBytes(item.speedBytesPerSec)}/s",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
+                    text = item.fileName,
+                    fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+            }
+
+            // Progress bar only when downloading/incomplete
+            if (item.totalBytes > 0L && item.state != DownloadState.FINISHED) {
+                Spacer(modifier = Modifier.height(7.dp))
+                LinearProgressIndicator(
+                    progress = { item.progress },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(999.dp))
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // Row 2: Concise metadata on left + compact 32dp symbolic buttons on right
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = metaLine,
+                    fontSize = 11.5.sp,
+                    color = if (item.state == DownloadState.DOWNLOADING) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        item.state == DownloadState.FINISHED && item.savePath.isNotBlank() -> {
+                            val playable = isPlayableMedia(item)
+                            IconButton(onClick = onOpen, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = if (playable) Icons.Default.PlayArrow else Icons.Default.OpenInNew,
+                                    contentDescription = if (playable) "Play" else "Open",
+                                    tint = if (playable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                        item.state == DownloadState.DOWNLOADING || item.state == DownloadState.QUEUED -> {
+                            IconButton(onClick = onPause, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Pause, contentDescription = "Pause", modifier = Modifier.size(19.dp))
+                            }
+                        }
+                        item.state == DownloadState.ERROR -> {
+                            IconButton(onClick = onResume, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(19.dp))
+                            }
+                        }
+                        item.state != DownloadState.FINISHED -> {
+                            IconButton(onClick = onResume, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Resume", modifier = Modifier.size(19.dp))
+                            }
+                        }
+                    }
+                    if (isSingleFile) {
+                        Box {
+                            IconButton(onClick = { showMenu = true }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_more), modifier = Modifier.size(18.dp))
+                            }
+                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
+                                    text = { Text(stringResource(R.string.action_move_to_folder)) },
+                                    onClick = {
+                                        showMenu = false
+                                        onMove()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Default.FileCopy, contentDescription = null) },
+                                    text = { Text(stringResource(R.string.action_copy_to_folder)) },
+                                    onClick = {
+                                        showMenu = false
+                                        onCopy()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                    text = { Text(stringResource(R.string.action_share)) },
+                                    onClick = {
+                                        showMenu = false
+                                        onShare()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Remove",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             val hint = item.errorHint
             if (!hint.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = hint,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (item.state == DownloadState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    fontSize = 11.sp,
+                    color = if (item.state == DownloadState.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
