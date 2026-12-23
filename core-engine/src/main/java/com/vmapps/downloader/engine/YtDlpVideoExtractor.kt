@@ -12,6 +12,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDL.UpdateChannel
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -335,12 +336,20 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             lastError = err
             val msg = err?.message.orEmpty()
             val is403 = msg.contains("403", ignoreCase = true) || msg.contains("Forbidden", ignoreCase = true)
-            if (!is403) break
+            val isTransient = msg.contains("timed out", ignoreCase = true) ||
+                msg.contains("reset by peer", ignoreCase = true) ||
+                msg.contains("unable to resolve", ignoreCase = true) ||
+                msg.contains("http error 5", ignoreCase = true) ||
+                msg.contains("connection aborted", ignoreCase = true)
+            if (!is403 && !isTransient) break
 
-            if (!didAutoUpdate) {
+            if (is403 && !didAutoUpdate) {
                 didAutoUpdate = true
                 onProgress(0, 0L, "Updating video engine (yt-dlp) to fix 403...")
                 YtDlpRuntime.updateEngine(ctx, force = true)
+            } else {
+                onProgress(0, 0L, "Retrying from saved part...")
+                delay(2000L * (index + 1))
             }
         }
 
@@ -360,9 +369,12 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
     ): YoutubeDLRequest = YoutubeDLRequest(url).apply {
         addOption("--no-playlist")
         addOption("--no-mtime")
+        addOption("--continue")
+        addOption("--part")
         addOption("--socket-timeout", 25)
-        addOption("--retries", 3)
-        addOption("--fragment-retries", 3)
+        addOption("--retries", 5)
+        addOption("--fragment-retries", 5)
+        addOption("--retry-sleep", 3)
         pluginDir?.let { addOption("--plugin-dirs", it.absolutePath) }
         if (rmCacheDir) addOption("--rm-cache-dir")
         if (playerClientArg != null) addOption("--extractor-args", playerClientArg)

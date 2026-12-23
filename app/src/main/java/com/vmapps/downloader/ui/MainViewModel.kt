@@ -75,9 +75,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAnalyzing = MutableStateFlow(false)
     val isAnalyzing: StateFlow<Boolean> = _isAnalyzing
 
+    private data class QueuedMediaSpec(
+        val id: String,
+        val pageUrl: String,
+        val title: String,
+        val safeName: String,
+        val option: MediaFormatOption,
+        val mediaType: DownloadType,
+        val totalEstimate: Long
+    )
+
     private val maxConcurrentMediaDownloads = 2
     private val mediaDownloadSemaphore = Semaphore(permits = maxConcurrentMediaDownloads)
     private val cancelledMediaIds = ConcurrentHashMap.newKeySet<String>()
+    private val mediaSpecs = ConcurrentHashMap<String, QueuedMediaSpec>()
 
     private val _mediaProbe = MutableStateFlow<MediaProbeResult?>(null)
     val mediaProbe: StateFlow<MediaProbeResult?> = _mediaProbe
@@ -412,6 +423,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             totalBytes = totalEstimate,
             errorHint = if (AppUpdateChecker.isHindi(app)) "क्यू में प्रतीक्षा (अधिकतम 2 एक साथ)" else "Waiting in queue (max $maxConcurrentMediaDownloads active)"
         )
+        mediaSpecs[id] = QueuedMediaSpec(
+            id = id,
+            pageUrl = pageUrl,
+            title = title,
+            safeName = safeName,
+            option = option,
+            mediaType = mediaType,
+            totalEstimate = totalEstimate
+        )
         cancelledMediaIds.remove(id)
         dao.upsert(DownloadEntity.fromDomain(initial))
 
@@ -471,6 +491,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         )
                     )
+                    mediaSpecs.remove(id)
                     if (showToastOnFinish) {
                         val msg = if (AppUpdateChecker.isHindi(app)) "सेव हो गया: ${outFile.name}" else "Saved: ${outFile.name}"
                         Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
@@ -527,8 +548,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun pause(id: String) = viewModelScope.launch {
         val entity = dao.getById(id)
+        if (entity?.state == DownloadState.FINISHED.name) return@launch
         if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
             torrentManager.pause(id)
+            return@launch
+        }
+        if (mediaSpecs.containsKey(id)) {
+            cancelledMediaIds.add(id)
+            ytDlpExtractor.cancel(id)
+            entity?.let {
+                dao.upsert(
+                    it.copy(
+                        state = DownloadState.PAUSED.name,
+                        speedBytesPerSec = 0L,
+                        errorHint = if (AppUpdateChecker.isHindi(app)) "रुका हुआ (.part सुरक्षित)" else "Paused (.part saved)",
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            }
             return@launch
         }
         cancelledMediaIds.add(id)
@@ -537,15 +574,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resume(id: String) = viewModelScope.launch {
+        val entity = dao.getById(id) ?: return@launch
+        if (entity.state == DownloadState.FINISHED.name) return@launch
         prefs.setUserShutdown(false)
         DownloadForegroundService.start(app)
-        val entity = dao.getById(id)
-        if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
-            val url = entity?.url ?: return@launch
-            torrentManager.resume(id, url)
+        if (torrentManager.isManaged(id) || entity.type == DownloadType.TORRENT_MAGNET.name) {
+            torrentManager.resume(id, entity.url)
+            return@launch
+        }
+        val spec = mediaSpecs[id]
+        if (spec != null) {
+            viewModelScope.launch {
+                enqueueQueuedMediaTask(
+                    id = spec.id,
+                    pageUrl = spec.pageUrl,
+                    title = spec.title,
+                    safeName = spec.safeName,
+                    option = spec.option,
+                    mediaType = spec.mediaType,
+                    totalEstimate = spec.totalEstimate,
+                    showToastOnFinish = false
+                )
+            }
             return@launch
         }
         engine.resume(id)
+    }
+
+    fun pauseAllIncomplete() = viewModelScope.launch {
+        val items = allTransfers.value.filter {
+            it.state in setOf(DownloadState.DOWNLOADING, DownloadState.QUEUED, DownloadState.RESOLVING)
+        }
+        items.forEach { pause(it.id) }
+    }
+
+    fun resumeAllIncomplete() = viewModelScope.launch {
+        val items = allTransfers.value.filter { it.state == DownloadState.PAUSED }
+        if (items.isEmpty()) return@launch
+        prefs.setUserShutdown(false)
+        DownloadForegroundService.start(app)
+        items.forEach { resume(it.id) }
+    }
+
+    fun retryAllFailed() = viewModelScope.launch {
+        val items = allTransfers.value.filter { it.state == DownloadState.ERROR }
+        if (items.isEmpty()) return@launch
+        prefs.setUserShutdown(false)
+        DownloadForegroundService.start(app)
+        items.forEach { resume(it.id) }
     }
 
     fun remove(id: String) = viewModelScope.launch {
@@ -553,6 +629,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
             torrentManager.remove(id, deleteFiles = false)
         }
+        mediaSpecs.remove(id)
         cancelledMediaIds.add(id)
         ytDlpExtractor.cancel(id)
         engine.remove(id, deleteFile = false)

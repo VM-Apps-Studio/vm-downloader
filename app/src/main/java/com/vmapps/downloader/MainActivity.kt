@@ -164,7 +164,10 @@ class MainActivity : ComponentActivity() {
                                 onOpenFile = viewModel::openDownloadedFile,
                                 onPause = viewModel::pause,
                                 onResume = viewModel::resume,
-                                onRemove = viewModel::remove
+                                onRemove = viewModel::remove,
+                                onPauseAll = viewModel::pauseAllIncomplete,
+                                onResumeAll = viewModel::resumeAllIncomplete,
+                                onRetryFailed = viewModel::retryAllFailed
                             )
                             else -> SettingsScreen(
                                 settings = settings,

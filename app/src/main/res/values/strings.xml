@@ -74,6 +74,11 @@
     <string name="playlist_quality_label">Quality for selected videos</string>
     <string name="playlist_select_all">Select all</string>
     <string name="playlist_download_selected">Download (%1$d)</string>
+    <string name="action_pause_all">Pause all incomplete downloads</string>
+    <string name="action_resume_all">Resume all paused downloads</string>
+    <string name="action_retry_failed">Retry all failed downloads</string>
+    <string name="player_open_external">Open in external app</string>
+    <string name="player_close">Close player</string>
 </resources>
 
 

@@ -34,7 +34,10 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
@@ -86,6 +89,8 @@ import com.vmapps.downloader.engine.MediaProbeResult
 import com.vmapps.downloader.engine.PlaylistEntry
 import com.vmapps.downloader.engine.PlaylistProbeResult
 import com.vmapps.downloader.ui.BatchQualityPreset
+import com.vmapps.downloader.ui.components.MediaPlayerDialog
+import com.vmapps.downloader.ui.components.isPlayableMedia
 import com.vmapps.downloader.ui.formatBytes
 import java.net.URI
 
@@ -118,12 +123,16 @@ fun DownloadsScreen(
     onOpenFile: (TransferItem) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
-    onRemove: (String) -> Unit
+    onRemove: (String) -> Unit,
+    onPauseAll: () -> Unit,
+    onResumeAll: () -> Unit,
+    onRetryFailed: () -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var showFullOptions by remember(quickSheetUrl) { mutableStateOf(false) }
     var quickModeAudio by remember(quickSheetUrl) { mutableStateOf(false) }
     var categoryTab by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Torrent
+    var playingItem by remember { mutableStateOf<TransferItem?>(null) }
 
     val countAll = allTransfers.size
     val countActive = allTransfers.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
@@ -224,22 +233,55 @@ fun DownloadsScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Active: $countActive · Done: $countDone",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (totalSpeed > 0L) "${formatBytes(totalSpeed)}/s" else "${allTransfers.size} items",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Active: $countActive · Done: $countDone",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (totalSpeed > 0L) "${formatBytes(totalSpeed)}/s" else "${allTransfers.size} items",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (countError > 0) {
+                                IconButton(onClick = onRetryFailed) {
+                                    Icon(
+                                        imageVector = Icons.Default.Replay,
+                                        contentDescription = stringResource(R.string.action_retry_failed),
+                                        tint = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            if (countPaused > 0) {
+                                IconButton(onClick = onResumeAll) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayCircle,
+                                        contentDescription = stringResource(R.string.action_resume_all),
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                            if (countActive > 0) {
+                                IconButton(onClick = onPauseAll) {
+                                    Icon(
+                                        imageVector = Icons.Default.PauseCircle,
+                                        contentDescription = stringResource(R.string.action_pause_all),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -303,7 +345,9 @@ fun DownloadsScreen(
                     items(visibleTransfers, key = { it.id }) { item ->
                         TransferCard(
                             item = item,
-                            onOpen = { onOpenFile(item) },
+                            onOpen = {
+                                if (isPlayableMedia(item)) playingItem = item else onOpenFile(item)
+                            },
                             onPause = { onPause(item.id) },
                             onResume = { onResume(item.id) },
                             onRemove = { onRemove(item.id) }
@@ -501,6 +545,16 @@ fun DownloadsScreen(
             playlist = playlistProbe,
             onDismiss = onDismissPlaylist,
             onDownload = onConfirmPlaylist
+        )
+    }
+
+    // Built-in Lightweight Media3 Audio / Video Player
+    val currentPlaying = playingItem
+    if (currentPlaying != null) {
+        MediaPlayerDialog(
+            item = currentPlaying,
+            onOpenExternal = { onOpenFile(currentPlaying) },
+            onDismiss = { playingItem = null }
         )
     }
 
@@ -886,7 +940,9 @@ private fun TransferCard(
         else -> Icons.Default.InsertDriveFile
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = item.state == DownloadState.FINISHED && item.savePath.isNotBlank()) { onOpen() },
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -929,7 +985,14 @@ private fun TransferCard(
                 }
                 when {
                     item.state == DownloadState.FINISHED && item.savePath.isNotBlank() -> {
-                        IconButton(onClick = onOpen) { Icon(Icons.Default.OpenInNew, contentDescription = "Open") }
+                        val playable = isPlayableMedia(item)
+                        IconButton(onClick = onOpen) {
+                            Icon(
+                                imageVector = if (playable) Icons.Default.PlayArrow else Icons.Default.OpenInNew,
+                                contentDescription = if (playable) "Play" else "Open",
+                                tint = if (playable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     item.state == DownloadState.DOWNLOADING || item.state == DownloadState.QUEUED -> {
                         IconButton(onClick = onPause) { Icon(Icons.Default.Pause, contentDescription = "Pause") }

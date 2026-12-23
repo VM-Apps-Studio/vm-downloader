@@ -74,6 +74,11 @@
     <string name="playlist_quality_label">चुने गए वीडियो की क्वालिटी</string>
     <string name="playlist_select_all">सभी चुनें</string>
     <string name="playlist_download_selected">डाउनलोड (%1$d)</string>
+    <string name="action_pause_all">सभी अधूरे डाउनलोड रोकें</string>
+    <string name="action_resume_all">सभी रुके डाउनलोड शुरू करें</string>
+    <string name="action_retry_failed">फेल हुए डाउनलोड दोबारा चलाएँ</string>
+    <string name="player_open_external">दूसरे ऐप में खोलें</string>
+    <string name="player_close">प्लेयर बंद करें</string>
 </resources>
 
 
