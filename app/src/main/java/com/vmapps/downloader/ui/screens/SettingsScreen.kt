@@ -55,6 +55,7 @@ import com.vmapps.downloader.data.prefs.AppSettings
 import com.vmapps.downloader.data.stats.DownloadStats
 import com.vmapps.downloader.engine.RustCoreBridge
 import com.vmapps.downloader.ui.formatBytes
+import com.vmapps.downloader.ui.components.VmSlimSwitch
 import com.vmapps.downloader.ui.theme.VmThemeVariant
 
 @Composable
@@ -126,8 +127,8 @@ fun SettingsScreen(
                 )
                 OutlinedButton(
                     onClick = onUpdateVideoEngine,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(stringResource(R.string.setting_update_ytdlp))
                 }
@@ -216,8 +217,8 @@ fun SettingsScreen(
                 }
                 Button(
                     onClick = onCheckUpdates,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                    shape = RoundedCornerShape(20.dp)
                 ) {
                     Text(stringResource(R.string.setting_check_updates), fontWeight = FontWeight.SemiBold)
                 }
@@ -228,8 +229,8 @@ fun SettingsScreen(
             onClick = onExportBackup,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(46.dp),
-            shape = RoundedCornerShape(14.dp)
+                .height(40.dp),
+            shape = RoundedCornerShape(20.dp)
         ) {
             Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -327,7 +328,7 @@ private fun SettingToggleRow(icon: ImageVector, label: String, checked: Boolean,
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -336,6 +337,6 @@ private fun SettingToggleRow(icon: ImageVector, label: String, checked: Boolean,
             Spacer(modifier = Modifier.width(12.dp))
             Text(text = label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        VmSlimSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

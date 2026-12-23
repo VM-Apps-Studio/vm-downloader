@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.vmapps.downloader.ui.MainViewModel
+import com.vmapps.downloader.ui.components.VmFloatingBottomBar
 import com.vmapps.downloader.ui.screens.DownloadsScreen
 import com.vmapps.downloader.ui.screens.SettingsScreen
 import com.vmapps.downloader.ui.theme.VmDownloaderTheme
@@ -135,20 +136,10 @@ class MainActivity : ComponentActivity() {
             VmDownloaderTheme(darkTheme = settings.darkTheme, themeVariantKey = settings.themeVariant) {
                 Scaffold(
                     bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = tab == 0,
-                                onClick = { tab = 0 },
-                                icon = { Icon(Icons.Default.Download, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_downloads)) }
-                            )
-                            NavigationBarItem(
-                                selected = tab == 1,
-                                onClick = { tab = 1 },
-                                icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                                label = { Text(stringResource(R.string.tab_settings)) }
-                            )
-                        }
+                        VmFloatingBottomBar(
+                            selectedTab = tab,
+                            onSelectTab = { tab = it }
+                        )
                     }
                 ) { padding ->
                     Box(modifier = Modifier.padding(padding)) {

@@ -171,6 +171,8 @@ fun DownloadsScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = { showAddDialog = true },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.size(52.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ) {
