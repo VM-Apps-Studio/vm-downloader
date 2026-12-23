@@ -79,17 +79,17 @@
     <string name="delete_confirm_title">Remove download?</string>
     <string name="delete_confirm_msg">Remove "%1$s" from the list?</string>
     <string name="setting_user_guide">User Guide</string>
-    <string name="guide_dialog_title">Quick User Guide</string>
-    <string name="guide_step_1_title">Single Video or Audio</string>
-    <string name="guide_step_1_body">Copy any link (YouTube, Instagram, Facebook, X) or tap + to paste. Pick MP4 quality or MP3/M4A/Opus audio and start.</string>
-    <string name="guide_step_2_title">Mixed YouTube Playlists</string>
-    <string name="guide_step_2_body">Paste a playlist link. Choose default Video &amp; Audio quality from top dropdowns, switch any item between Video/Audio, and download (max 2 at a time).</string>
+    <string name="guide_dialog_title">Complete User Guide</string>
+    <string name="guide_step_1_title">Single Video &amp; Audio Downloads</string>
+    <string name="guide_step_1_body">1. Copy any link from YouTube, Instagram, Facebook, X, TikTok, Reddit, Vimeo, or JioSaavn.\n2. Open the app — tap Download on the copied-link banner, or tap the + button to paste manually.\n3. Pick Video (MP4) or Audio (MP3, M4A, Opus) quality.\n4. Tap Download. FAST downloads start directly; HD merges video + audio cleanly.</string>
+    <string name="guide_step_2_title">Mixed YouTube Playlists (Video + MP3 Together)</string>
+    <string name="guide_step_2_body">1. Copy and paste any YouTube playlist link (not a radio mix).\n2. Wait a moment while the playlist list loads.\n3. Use the two top dropdown pills to pick default Video quality and Audio quality.\n4. To mix types, tap the Video/Audio icon on any individual item — or tap the Tune icon to view its exact available formats.\n5. Select the items you want and tap Download. Up to 2 items run smoothly at once in a queue.</string>
     <string name="guide_step_3_title">Torrents &amp; Magnet Links</string>
-    <string name="guide_step_3_body">Paste a magnet link or open a .torrent file directly. Downloads auto-resume after restart and stop seeding at 100%.</string>
-    <string name="guide_step_4_title">Play, Move, Copy &amp; Share</string>
-    <string name="guide_step_4_body">Tap any finished audio or video to play inside the app. Use ⋮ on single files to Move, Copy, or Share.</string>
-    <string name="guide_step_5_title">Themes, Sort &amp; Updates</string>
-    <string name="guide_step_5_body">Switch between 5 color themes in Settings, use Filter/Sort icons in the top bar, and tap Check for updates anytime.</string>
+    <string name="guide_step_3_body">1. Paste a magnet: link using +, or tap any .torrent file in your File Manager / Browser and choose VM Downloader.\n2. Active torrents auto-save their progress and resume automatically even after a phone restart.\n3. Once a torrent reaches 100%, seeding stops automatically to save battery and data.</string>
+    <string name="guide_step_4_title">In-App Player &amp; File Menu (⋮)</string>
+    <string name="guide_step_4_body">1. Tap any finished audio or video card (or its ▶ icon) to play right inside the app with -10s / +10s seek, slider, fullscreen toggle, and external app fallback.\n2. On completed single files, tap ⋮ to Move to folder, Copy to folder, or Share directly.</string>
+    <string name="guide_step_5_title">Multi-Select &amp; Range Delete (No Checkboxes)</string>
+    <string name="guide_step_5_body">1. Long-press (hold) any download card to enter selection mode (no checkboxes needed).\n2. Single-tap other cards to pick or unpick individual items.\n3. Long-press a second card to select every item continuously in between.\n4. From the top selection bar you can Pause or Resume selected items, Share multiple finished files at once, Select All, clear (✕), or Delete (🗑) with a warning confirmation.</string>
     <string name="tab_discover">Discover</string>
     <string name="discover_search_hint">Search videos, files, or paste RSS feed URL</string>
     <string name="discover_open_rss">Add feed / link</string>
@@ -103,4 +103,9 @@
     <string name="selection_delete_msg">This will remove %1$d selected downloads from the list.</string>
     <string name="selection_select_all">Select all</string>
     <string name="selection_clear">Clear selection</string>
+    <string name="guide_intro">Follow these simple steps to use every feature in VM Downloader easily.</string>
+    <string name="guide_step_6_title">Category Tabs, Filter, Sort &amp; Queue Controls</string>
+    <string name="guide_step_6_body">1. Switch between All, Video, Audio, and Torrent tabs at the top.\n2. Tap the Filter icon in the top bar to filter by Active, Paused, Done, or Errors inside the current category.\n3. Tap the Sort (⇅) icon to order by Newest, Active first, Largest, Name (A→Z), or File type.\n4. Whenever downloads are active, paused, or failed, use the summary strip icons to Pause all, Resume all, or Retry all failed items at once.</string>
+    <string name="guide_step_7_title">Themes, Power Rules &amp; Updates</string>
+    <string name="guide_step_7_body">1. In Settings, tap any of the 5 color dots to switch themes (Midnight Cyan, AMOLED Black, Emerald, Royal Violet, Daylight).\n2. Turn on Wi-Fi only, Only while charging, Resume after restart, Sort by type, or Boost mode as needed.\n3. If a website stops fetching formats, tap Update Video Engine (yt-dlp).\n4. Tap Check for updates anytime for the newest app release, and use Export backup JSON to save your download history.</string>
 </resources>

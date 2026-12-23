@@ -84,6 +84,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -164,6 +165,7 @@ fun DownloadsScreen(
     var rangeAnchorId by remember { mutableStateOf<String?>(null) }
     var showMultiDeleteConfirm by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
 
     val countAll = allTransfers.size
     val countActive = allTransfers.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
@@ -201,6 +203,18 @@ fun DownloadsScreen(
     val activeSelectedIds = remember(selectedIds, visibleIdSet) { selectedIds.intersect(visibleIdSet) }
     val isSelectionMode = activeSelectedIds.isNotEmpty()
     val allVisibleSelected = visibleTransfers.isNotEmpty() && activeSelectedIds.size == visibleTransfers.size
+    val selectedItemsList = remember(visibleTransfers, activeSelectedIds) {
+        visibleTransfers.filter { it.id in activeSelectedIds }
+    }
+    val selectedActiveItems = remember(selectedItemsList) {
+        selectedItemsList.filter { it.state == DownloadState.DOWNLOADING || it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING }
+    }
+    val selectedResumableItems = remember(selectedItemsList) {
+        selectedItemsList.filter { it.state == DownloadState.PAUSED || it.state == DownloadState.ERROR || it.state == DownloadState.NEEDS_LINK }
+    }
+    val selectedShareableItems = remember(selectedItemsList) {
+        selectedItemsList.filter { it.state == DownloadState.FINISHED && FileActionsHelper.isSingleExistingFile(it) }
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -250,6 +264,58 @@ fun DownloadsScreen(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (selectedActiveItems.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedActiveItems.forEach { onPause(it.id) }
+                                        selectedIds = emptySet()
+                                        rangeAnchorId = null
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PauseCircle,
+                                        contentDescription = "Pause selected",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                            if (selectedResumableItems.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        selectedResumableItems.forEach { onResume(it.id) }
+                                        selectedIds = emptySet()
+                                        rangeAnchorId = null
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayCircle,
+                                        contentDescription = "Resume selected",
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                            if (selectedShareableItems.isNotEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        FileActionsHelper.shareMultipleFiles(context, selectedShareableItems)
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = stringResource(R.string.action_share),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             IconButton(onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 selectedIds = if (allVisibleSelected) {

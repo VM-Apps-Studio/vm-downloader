@@ -36,6 +36,39 @@ object FileActionsHelper {
         context.startActivity(chooser)
     }
 
+    fun shareMultipleFiles(context: Context, items: List<TransferItem>): Result<Unit> = runCatching {
+        val valid = items.filter { isSingleExistingFile(it) }
+        require(valid.isNotEmpty()) { "No shareable files selected" }
+        if (valid.size == 1) {
+            shareFile(context, valid.first()).getOrThrow()
+            return@runCatching
+        }
+        val uris = ArrayList<Uri>(valid.size)
+        val mimeTypes = mutableSetOf<String>()
+        valid.forEach { item ->
+            val file = File(item.savePath)
+            uris.add(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
+            val m = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+            mimeTypes.add(m)
+        }
+        val intentMime = when {
+            mimeTypes.size == 1 -> mimeTypes.first()
+            mimeTypes.all { it.startsWith("video/") } -> "video/*"
+            mimeTypes.all { it.startsWith("audio/") } -> "audio/*"
+            else -> "*/*"
+        }
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = intentMime
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val chooser = Intent.createChooser(intent, "${valid.size} files").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
+    }
+
     suspend fun transferToTreeUri(
         context: Context,
         item: TransferItem,
