@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.FileCopy
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
@@ -147,6 +148,7 @@ fun DownloadsScreen(
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showStatusMenu by remember { mutableStateOf(false) }
     var showFullOptions by remember(quickSheetUrl) { mutableStateOf(false) }
     var quickModeAudio by remember(quickSheetUrl) { mutableStateOf(false) }
     var categoryTab by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Torrent
@@ -161,6 +163,21 @@ fun DownloadsScreen(
     val countAudio = allTransfers.count { it.type == DownloadType.AUDIO }
     val countTorrent = allTransfers.count { it.type == DownloadType.TORRENT_MAGNET }
     val totalSpeed = allTransfers.sumOf { it.speedBytesPerSec }
+    val categoryPool = remember(allTransfers, categoryTab) {
+        when (categoryTab) {
+            1 -> allTransfers.filter { it.type == DownloadType.VIDEO }
+            2 -> allTransfers.filter { it.type == DownloadType.AUDIO }
+            3 -> allTransfers.filter { it.type == DownloadType.TORRENT_MAGNET }
+            else -> allTransfers
+        }
+    }
+    val scopedAll = categoryPool.size
+    val scopedActive = categoryPool.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
+    val scopedPaused = categoryPool.count { it.state == DownloadState.PAUSED }
+    val scopedDone = categoryPool.count { it.state == DownloadState.FINISHED }
+    val scopedError = categoryPool.count { it.state == DownloadState.ERROR || it.state == DownloadState.NEEDS_LINK }
+    val hasOngoingOrAttention = countActive > 0 || countPaused > 0 || countError > 0
+
     val visibleTransfers = remember(transfers, categoryTab) {
         when (categoryTab) {
             1 -> transfers.filter { it.type == DownloadType.VIDEO }
@@ -200,7 +217,46 @@ fun DownloadsScreen(
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold
                 )
-                Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (allTransfers.isNotEmpty()) {
+                        Box {
+                            IconButton(onClick = { showStatusMenu = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.FilterList,
+                                    contentDescription = "Filter status",
+                                    tint = if (selectedFilter != TransferFilter.ALL) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = showStatusMenu,
+                                onDismissRequest = { showStatusMenu = false }
+                            ) {
+                                val statusItems = listOf(
+                                    Triple(TransferFilter.ALL, R.string.filter_all, scopedAll),
+                                    Triple(TransferFilter.ACTIVE, R.string.filter_active, scopedActive),
+                                    Triple(TransferFilter.PAUSED, R.string.filter_paused, scopedPaused),
+                                    Triple(TransferFilter.FINISHED, R.string.filter_done, scopedDone),
+                                    Triple(TransferFilter.ERRORS, R.string.filter_errors, scopedError)
+                                )
+                                statusItems.forEach { (filter, labelRes, cnt) ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "${stringResource(labelRes)} ($cnt)",
+                                                fontWeight = if (selectedFilter == filter) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (selectedFilter == filter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        onClick = {
+                                            showStatusMenu = false
+                                            onSelectFilter(filter)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Box {
                     IconButton(onClick = { showSortMenu = true }) {
                         Icon(
                             imageVector = Icons.Default.SwapVert,
@@ -234,6 +290,7 @@ fun DownloadsScreen(
                                 }
                             )
                         }
+                    }
                     }
                 }
             }
@@ -285,8 +342,8 @@ fun DownloadsScreen(
                 }
             }
 
-            // Compact Live Summary Strip when downloads exist
-            if (allTransfers.isNotEmpty()) {
+            // Compact Live Summary Strip (shown only when downloads are active, paused, or failed)
+            if (hasOngoingOrAttention) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -374,16 +431,16 @@ fun DownloadsScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Status Filter Pills (shown when downloads exist to avoid duplicate All 0 clutter)
-            if (allTransfers.isNotEmpty()) {
+            // Smart Scoped Status Pills (shown ONLY when active, paused, or failed items need attention)
+            if (hasOngoingOrAttention || selectedFilter != TransferFilter.ALL) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val chips = listOf(
-                        Triple(TransferFilter.ALL, R.string.filter_all, countAll),
-                        Triple(TransferFilter.ACTIVE, R.string.filter_active, countActive),
-                        Triple(TransferFilter.PAUSED, R.string.filter_paused, countPaused),
-                        Triple(TransferFilter.FINISHED, R.string.filter_done, countDone),
-                        Triple(TransferFilter.ERRORS, R.string.filter_errors, countError)
-                    )
+                        Triple(TransferFilter.ALL, R.string.filter_all, scopedAll),
+                        Triple(TransferFilter.ACTIVE, R.string.filter_active, scopedActive),
+                        Triple(TransferFilter.PAUSED, R.string.filter_paused, scopedPaused),
+                        Triple(TransferFilter.FINISHED, R.string.filter_done, scopedDone),
+                        Triple(TransferFilter.ERRORS, R.string.filter_errors, scopedError)
+                    ).filter { (filter, _, cnt) -> filter == TransferFilter.ALL || cnt > 0 || filter == selectedFilter }
                     items(chips) { (filter, labelRes, count) ->
                         FilterChip(
                             selected = selectedFilter == filter,
@@ -1134,9 +1191,6 @@ private fun TransferCard(
             if (item.totalBytes > 0L && item.state != DownloadState.FINISHED) {
                 Spacer(modifier = Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
-            } else if (item.state == DownloadState.FINISHED) {
-                Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
             }
 
             if (item.speedBytesPerSec > 0L) {
