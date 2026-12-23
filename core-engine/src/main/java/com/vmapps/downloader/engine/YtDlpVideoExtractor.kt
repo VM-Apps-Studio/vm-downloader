@@ -124,7 +124,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                 val uploader = root.optString("uploader", root.optString("channel", ""))
                 val duration = root.optLong("duration", 0L).coerceAtLeast(0L)
                 val pageCookies = root.optString("cookies", "").takeIf { it.isNotBlank() }
-                val formats = parseFormatsFromJson(root.optJSONArray("formats"), pageCookies)
+                val formats = parseFormatsFromJson(root.optJSONArray("formats"), pageCookies, duration)
 
                 MediaProbeResult(
                     url = cleanUrl,
@@ -277,7 +277,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
     }
 
-    private fun parseFormatsFromJson(arr: JSONArray?, pageCookies: String?): List<MediaFormatOption> {
+    private fun parseFormatsFromJson(arr: JSONArray?, pageCookies: String?, durationSec: Long): List<MediaFormatOption> {
         data class DirectCandidate(
             val url: String,
             val ext: String,
@@ -287,38 +287,95 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             val protocol: String
         )
 
-        val videoByHeight = sortedMapOf<Int, Long>(compareByDescending { it })
-        val progressiveByHeight = mutableMapOf<Int, DirectCandidate>()
+        data class VideoBucket(
+            val resolutionP: Int,
+            val maxHeightRaw: Int,
+            val fps: Int,
+            val sizeBytes: Long,
+            val ext: String,
+            val note: String,
+            val progressive: DirectCandidate?
+        )
+
+        val videoBuckets = mutableMapOf<Int, VideoBucket>()
         var bestAudio: DirectCandidate? = null
         var bestAudioSize: Long? = null
         var bestAudioAbr = 0.0
 
+        fun estimateBytes(obj: JSONObject): Long {
+            val fs = obj.optLong("filesize", -1L).takeIf { it > 0L }
+                ?: obj.optLong("filesize_approx", -1L).takeIf { it > 0L }
+            if (fs != null) return fs
+            val tbr = obj.optDouble("tbr", 0.0)
+            if (tbr > 0.0 && durationSec > 0L) {
+                return ((tbr * 1000.0 / 8.0) * durationSec).toLong()
+            }
+            return 0L
+        }
+
         if (arr != null) {
             for (i in 0 until arr.length()) {
                 val f = arr.optJSONObject(i) ?: continue
-                val vcodec = f.optString("vcodec", "none")
-                val acodec = f.optString("acodec", "none")
-                val height = f.optInt("height", 0)
+                val vcodec = f.optString("vcodec", "").lowercase()
+                val acodec = f.optString("acodec", "").lowercase()
                 val ext = f.optString("ext", "").lowercase()
                 val directUrl = f.optString("url", "")
                 val protocol = f.optString("protocol", "")
+                val note = f.optString("format_note", "").trim()
+                val fps = f.optDouble("fps", 0.0).toInt()
                 val headers = parseHeaders(f.optJSONObject("http_headers"))
-                val size = f.optLong("filesize", -1L).takeIf { it > 0L }
-                    ?: f.optLong("filesize_approx", -1L).takeIf { it > 0L }
-                    ?: 0L
+                val size = estimateBytes(f)
 
-                if (vcodec != "none" && height in setOf(2160, 1440, 1080, 720, 480, 360, 240, 144)) {
-                    val prev = videoByHeight[height] ?: 0L
-                    if (size > prev || prev == 0L) videoByHeight[height] = size
-                    if (acodec != "none" && directUrl.startsWith("http")) {
-                        val existing = progressiveByHeight[height]
-                        if (existing == null || ext == "mp4") {
-                            progressiveByHeight[height] = DirectCandidate(directUrl, ext.ifBlank { "mp4" }, size, 0.0, headers, protocol)
-                        }
+                var w = f.optInt("width", 0)
+                var h = f.optInt("height", 0)
+                if (w <= 0 || h <= 0) {
+                    val resStr = f.optString("resolution", "")
+                    if (resStr.contains("x")) {
+                        val parts = resStr.split("x")
+                        w = parts.getOrNull(0)?.toIntOrNull() ?: w
+                        h = parts.getOrNull(1)?.toIntOrNull() ?: h
                     }
                 }
-                if (acodec != "none" && vcodec == "none") {
-                    val abr = f.optDouble("abr", 0.0)
+
+                // Detect video format reliably across YouTube, Shorts, Reels, Facebook, Instagram, X, TikTok
+                val isStoryboard = ext == "mhtml" || note.contains("storyboard", ignoreCase = true)
+                val looksVideo = !isStoryboard && vcodec != "none" && (h > 0 || ext in setOf("mp4", "webm", "mkv", "mov"))
+
+                if (looksVideo && h > 0) {
+                    // Use shorter dimension for portrait videos (e.g. 720x1280 -> 720p)
+                    val resP = if (w > 0) minOf(w, h) else h
+                    val hasAudio = acodec.isNotBlank() && acodec != "none"
+                    val isDirect = hasAudio && directUrl.startsWith("http") &&
+                        !protocol.lowercase().contains("m3u8") &&
+                        !protocol.lowercase().contains("dash")
+                    val candidate = if (isDirect) {
+                        DirectCandidate(directUrl, ext.ifBlank { "mp4" }, size, 0.0, headers, protocol)
+                    } else null
+
+                    val existing = videoBuckets[resP]
+                    if (existing == null) {
+                        videoBuckets[resP] = VideoBucket(resP, maxOf(h, resP), fps, size, ext.ifBlank { "mp4" }, note, candidate)
+                    } else {
+                        val bestSize = maxOf(existing.sizeBytes, size)
+                        val bestFps = maxOf(existing.fps, fps)
+                        val bestProg = when {
+                            candidate != null && existing.progressive == null -> candidate
+                            candidate != null && existing.progressive != null && candidate.ext == "mp4" -> candidate
+                            else -> existing.progressive
+                        }
+                        videoBuckets[resP] = existing.copy(
+                            maxHeightRaw = maxOf(existing.maxHeightRaw, h),
+                            fps = bestFps,
+                            sizeBytes = bestSize,
+                            progressive = bestProg
+                        )
+                    }
+                }
+
+                // Audio-only stream detection
+                val isAudioOnlyStream = acodec.isNotBlank() && acodec != "none" && (vcodec.isBlank() || vcodec == "none")
+                if (isAudioOnlyStream) {
+                    val abr = f.optDouble("abr", f.optDouble("tbr", 0.0))
                     if (abr >= bestAudioAbr) {
                         bestAudioAbr = abr
                         if (size > 0L) bestAudioSize = size
@@ -332,18 +389,22 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
 
         val options = mutableListOf<MediaFormatOption>()
 
-        for ((height, videoSize) in videoByHeight) {
-            val prog = progressiveByHeight[height]
-            val totalEst = (videoSize + (bestAudioSize ?: 0L)).takeIf { it > 0L } ?: prog?.size?.takeIf { it > 0L }
-            val selector = "bestvideo[height<=$height][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=$height]+bestaudio/best[height<=$height]/best"
+        // Sort ALL discovered video resolutions from highest to lowest
+        for (bucket in videoBuckets.values.sortedByDescending { it.resolutionP }) {
+            val resP = bucket.resolutionP
+            val prog = bucket.progressive
+            val totalEst = (bucket.sizeBytes + (if (prog == null) (bestAudioSize ?: 0L) else 0L)).takeIf { it > 0L }
+                ?: prog?.size?.takeIf { it > 0L }
+            val fpsTag = if (bucket.fps >= 50) "${bucket.fps}" else ""
+            val selector = "bestvideo[height<=${bucket.maxHeightRaw}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=${bucket.maxHeightRaw}]+bestaudio/best[height<=${bucket.maxHeightRaw}]/best"
             options.add(
                 MediaFormatOption(
-                    formatId = "video_${height}p",
-                    label = if (prog != null) "Video · ${height}p (Fast MP4)" else "Video · ${height}p (HD MP4)",
+                    formatId = "video_${resP}p",
+                    label = if (prog != null) "${resP}p${fpsTag} · MP4" else "${resP}p${fpsTag} · HD MP4",
                     extension = "mp4",
                     isAudioOnly = false,
                     approximateSizeBytes = totalEst,
-                    height = height,
+                    height = resP,
                     ytdlpFormatSelector = selector,
                     directUrl = prog?.url,
                     httpHeaders = prog?.headers.orEmpty(),
@@ -358,7 +419,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             options.add(
                 MediaFormatOption(
                     formatId = "video_best",
-                    label = "Video · Best Quality (MP4)",
+                    label = "Best Quality · MP4",
                     extension = "mp4",
                     isAudioOnly = false,
                     ytdlpFormatSelector = "bestvideo+bestaudio/best",
@@ -368,12 +429,11 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         }
 
         val abrSuffix = if (bestAudioAbr > 0.0) " · ${bestAudioAbr.toInt()} kbps" else ""
-        // Fast direct M4A/Opus (no FFmpeg re-encode) when direct URL exists
         val audioM4aDirect = bestAudio?.takeIf { it.ext == "m4a" || it.ext == "mp4" }
         options.add(
             MediaFormatOption(
                 formatId = "audio_m4a",
-                label = if (audioM4aDirect != null) "Audio · M4A (Fast)$abrSuffix" else "Audio · M4A$abrSuffix",
+                label = "M4A Audio$abrSuffix",
                 extension = "m4a",
                 isAudioOnly = true,
                 approximateSizeBytes = bestAudioSize,
@@ -388,7 +448,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         options.add(
             MediaFormatOption(
                 formatId = "audio_mp3",
-                label = "Audio · MP3$abrSuffix",
+                label = "MP3 Audio$abrSuffix",
                 extension = "mp3",
                 isAudioOnly = true,
                 approximateSizeBytes = bestAudioSize,
@@ -400,7 +460,7 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
         options.add(
             MediaFormatOption(
                 formatId = "audio_opus",
-                label = if (audioOpusDirect != null) "Audio · Opus (Fast)$abrSuffix" else "Audio · Opus$abrSuffix",
+                label = "Opus Audio$abrSuffix",
                 extension = "opus",
                 isAudioOnly = true,
                 approximateSizeBytes = bestAudioSize,
