@@ -783,6 +783,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isDownloadingUpdate.value = false
             res.fold(
                 onSuccess = { apkFile ->
+                    // Dismiss our dialog cleanly before Android's system installer sheet opens
+                    _availableUpdate.value = null
                     AppUpdateChecker.installOrRequestPermission(app, apkFile, info.versionCode)
                 },
                 onFailure = { err ->
