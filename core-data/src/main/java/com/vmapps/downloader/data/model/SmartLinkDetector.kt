@@ -62,6 +62,18 @@ object SmartLinkDetector {
         return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
     }
 
+    fun isYouTubePlaylist(url: String): Boolean {
+        if (!isYouTube(url)) return false
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        val query = uri.rawQuery.orEmpty()
+        val listId = query.split('&')
+            .firstOrNull { it.startsWith("list=", ignoreCase = true) }
+            ?.substringAfter('=')
+            .orEmpty()
+        return path.contains("/playlist") || (listId.isNotBlank() && !listId.startsWith("RD"))
+    }
+
     fun isInstagram(url: String): Boolean {
         val host = runCatching { URI(url.trim()).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
         return host == "instagram.com" || host.endsWith(".instagram.com")

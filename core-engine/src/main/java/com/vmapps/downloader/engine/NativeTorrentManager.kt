@@ -101,7 +101,7 @@ class NativeTorrentManager(
                 val speed = if (state == DownloadState.PAUSED) 0L else snap.speedBps
                 val hint = when {
                     snap.error.isNotBlank() -> snap.error
-                    state == DownloadState.FINISHED -> "Saved in VMDownloader/Torrents"
+                    state == DownloadState.FINISHED -> "Completed (seeding stopped)"
                     state == DownloadState.PAUSED -> "Paused"
                     snap.state == "INITIALIZING" -> "Finding peers..."
                     state == DownloadState.DOWNLOADING -> "Peers: ${snap.peers}"
@@ -125,7 +125,13 @@ class NativeTorrentManager(
                         )
                     )
                 )
-                if (state == DownloadState.FINISHED || state == DownloadState.ERROR) {
+                if (state == DownloadState.FINISHED) {
+                    // Automatically stop seeding once download reaches 100%
+                    runCatching { RustCoreBridge.pauseTorrent(handleId) }
+                    pausedIds.remove(transferId)
+                    break
+                }
+                if (state == DownloadState.ERROR) {
                     pausedIds.remove(transferId)
                     break
                 }

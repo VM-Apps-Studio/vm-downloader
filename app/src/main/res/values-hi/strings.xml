@@ -68,6 +68,12 @@
     <string name="cat_video">वीडियो</string>
     <string name="cat_audio">ऑडियो</string>
     <string name="cat_torrent">टोरेंट</string>
+    <string name="playlist_loading_title">प्लेलिस्ट लोड हो रही है...</string>
+    <string name="playlist_loading_sub">YouTube प्लेलिस्ट के वीडियो पढ़े जा रहे हैं</string>
+    <string name="playlist_queue_limit_note">एक साथ अधिकतम 2 डाउनलोड चलेंगे</string>
+    <string name="playlist_quality_label">चुने गए वीडियो की क्वालिटी</string>
+    <string name="playlist_select_all">सभी चुनें</string>
+    <string name="playlist_download_selected">डाउनलोड (%1$d)</string>
 </resources>
 
 

@@ -83,6 +83,9 @@ import com.vmapps.downloader.engine.DirectFileProbe
 import com.vmapps.downloader.engine.DirectMediaStreamFetcher
 import com.vmapps.downloader.engine.MediaFormatOption
 import com.vmapps.downloader.engine.MediaProbeResult
+import com.vmapps.downloader.engine.PlaylistEntry
+import com.vmapps.downloader.engine.PlaylistProbeResult
+import com.vmapps.downloader.ui.BatchQualityPreset
 import com.vmapps.downloader.ui.formatBytes
 import java.net.URI
 
@@ -97,6 +100,8 @@ fun DownloadsScreen(
     copiedLink: String?,
     quickSheetUrl: String?,
     mediaProbe: MediaProbeResult?,
+    playlistProbe: PlaylistProbeResult?,
+    isProbingPlaylist: Boolean,
     directFileProbe: DirectFileProbe?,
     sortByType: Boolean,
     isMobileData: Boolean,
@@ -106,6 +111,8 @@ fun DownloadsScreen(
     onAnalyzeLink: (String) -> Unit,
     onDismissQuickSheet: () -> Unit,
     onPickMediaFormat: (MediaProbeResult, MediaFormatOption, String?) -> Unit,
+    onDismissPlaylist: () -> Unit,
+    onConfirmPlaylist: (List<PlaylistEntry>, BatchQualityPreset) -> Unit,
     onConfirmDirectFile: (DirectFileProbe) -> Unit,
     onDismissDirectProbe: () -> Unit,
     onOpenFile: (TransferItem) -> Unit,
@@ -461,6 +468,39 @@ fun DownloadsScreen(
                 showFullOptions = false
                 onPickMediaFormat(mediaProbe, opt, customName)
             }
+        )
+    }
+
+    // Playlist Loading Dialog
+    if (isProbingPlaylist) {
+        AlertDialog(
+            onDismissRequest = onDismissPlaylist,
+            title = { Text(stringResource(R.string.playlist_loading_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.playlist_loading_sub),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = onDismissPlaylist) {
+                    Text(stringResource(R.string.btn_not_now))
+                }
+            }
+        )
+    }
+
+    // Playlist Selection & Batch Quality Dialog (bounded queue: max 2 concurrent)
+    if (playlistProbe != null) {
+        PlaylistSelectionDialog(
+            playlist = playlistProbe,
+            onDismiss = onDismissPlaylist,
+            onDownload = onConfirmPlaylist
         )
     }
 
@@ -939,4 +979,167 @@ private fun formatDuration(totalSec: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+@Composable
+private fun PlaylistSelectionDialog(
+    playlist: PlaylistProbeResult,
+    onDismiss: () -> Unit,
+    onDownload: (List<PlaylistEntry>, BatchQualityPreset) -> Unit
+) {
+    var selectedIds by remember(playlist.playlistUrl) {
+        mutableStateOf(playlist.entries.map { it.id }.toSet())
+    }
+    var selectedPreset by remember { mutableStateOf(BatchQualityPreset.V720) }
+    val selectedEntries = playlist.entries.filter { it.id in selectedIds }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = playlist.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${playlist.entries.size} videos · ${stringResource(R.string.playlist_queue_limit_note)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                // Batch Quality Preset Selector
+                Text(
+                    text = stringResource(R.string.playlist_quality_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(BatchQualityPreset.entries) { preset ->
+                        FilterChip(
+                            selected = selectedPreset == preset,
+                            onClick = { selectedPreset = preset },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+
+                // Select All / Clear controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${selectedIds.size} / ${playlist.entries.size} selected",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { selectedIds = playlist.entries.map { it.id }.toSet() }) {
+                            Text(stringResource(R.string.playlist_select_all))
+                        }
+                        TextButton(onClick = { selectedIds = emptySet() }) {
+                            Text(stringResource(R.string.action_clear))
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Scrollable entry list
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(playlist.entries, key = { it.id }) { entry ->
+                        val checked = entry.id in selectedIds
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    selectedIds = if (checked) selectedIds - entry.id else selectedIds + entry.id
+                                }
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (checked) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                contentDescription = null,
+                                tint = if (checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (entry.durationSec > 0L) {
+                                    Text(
+                                        text = formatDuration(entry.durationSec),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.btn_not_now))
+                    }
+                    Button(
+                        onClick = { onDownload(selectedEntries, selectedPreset) },
+                        enabled = selectedEntries.isNotEmpty(),
+                        modifier = Modifier.weight(1.6f)
+                    ) {
+                        Text(stringResource(R.string.playlist_download_selected, selectedEntries.size))
+                    }
+                }
+            }
+        }
+    }
 }

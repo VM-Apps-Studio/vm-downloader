@@ -19,6 +19,20 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+data class PlaylistEntry(
+    val id: String,
+    val title: String,
+    val url: String,
+    val durationSec: Long = 0L
+)
+
+data class PlaylistProbeResult(
+    val playlistUrl: String,
+    val title: String,
+    val uploader: String,
+    val entries: List<PlaylistEntry>
+)
+
 object YtDlpRuntime {
     @Volatile
     private var initialized = false
@@ -133,6 +147,98 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
                     durationSec = duration,
                     isVideoSite = true,
                     formats = formats
+                )
+            }.recoverCatching { err ->
+                throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineUsed, ytVer))
+            }
+        }
+
+
+    suspend fun probePlaylist(pageUrl: String, maxItems: Int = 50): Result<PlaylistProbeResult> =
+        withContext(Dispatchers.IO) {
+            val ctx = context ?: return@withContext Result.failure(
+                IllegalStateException("App context is unavailable")
+            )
+            if (isOffline(ctx)) {
+                return@withContext Result.failure(
+                    IllegalStateException("No internet connection. Please check your network and try again.")
+                )
+            }
+            YtDlpRuntime.ensureInitialized(ctx).getOrElse { err ->
+                return@withContext Result.failure(
+                    IllegalStateException("Video engine failed to start: ${err.javaClass.simpleName}: ${err.message}")
+                )
+            }
+            val initialVer = YtDlpRuntime.installedVersion(ctx)
+            if (!JsEngineCheck.knowsJsRuntimesOption(initialVer)) {
+                YtDlpRuntime.updateEngine(ctx, force = false)
+            }
+
+            val cleanUrl = pageUrl.trim()
+            val ytVer = YtDlpRuntime.installedVersion(ctx)
+            val jsEngineUsed = JsEngineCheck.isUsed(ctx, ytVer)
+            val pluginDir = VmTlsPluginInstaller.ensurePluginDir(ctx)
+
+            runCatching {
+                val request = YoutubeDLRequest(cleanUrl).apply {
+                    addOption("--dump-single-json")
+                    addOption("--flat-playlist")
+                    addOption("--yes-playlist")
+                    addOption("--playlist-items", "1-$maxItems")
+                    addOption("--socket-timeout", 20)
+                    addOption("--no-warnings")
+                    pluginDir?.let { addOption("--plugin-dirs", it.absolutePath) }
+                    if (jsEngineUsed && SmartLinkDetector.isYouTube(cleanUrl)) {
+                        addOption("--extractor-args", "youtube:player_client=default,-tv_samsung")
+                    }
+                }
+
+                val response = YoutubeDL.getInstance().execute(request)
+                val out = response.out?.trim().orEmpty()
+                val jsonLine = out.lineSequence().lastOrNull { it.trimStart().startsWith("{") }
+                    ?: error(friendlyError(response.err.orEmpty(), cleanUrl, jsEngineUsed, ytVer))
+
+                val root = JSONObject(jsonLine)
+                val playlistTitle = root.optString("title", "").ifBlank { "YouTube Playlist" }
+                val uploader = root.optString("uploader", root.optString("channel", ""))
+                val arr = root.optJSONArray("entries")
+                val entries = mutableListOf<PlaylistEntry>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val vidId = item.optString("id", "").trim()
+                        val rawUrl = item.optString("url", "").trim()
+                        val resolvedUrl = when {
+                            rawUrl.startsWith("http://") || rawUrl.startsWith("https://") -> rawUrl
+                            vidId.isNotBlank() -> "https://www.youtube.com/watch?v=$vidId"
+                            else -> continue
+                        }
+                        val title = item.optString("title", "").trim()
+                            .ifBlank { "Video ${i + 1}" }
+                        if (title.equals("[Private video]", ignoreCase = true) ||
+                            title.equals("[Deleted video]", ignoreCase = true)
+                        ) {
+                            continue
+                        }
+                        val dur = item.optLong("duration", 0L).coerceAtLeast(0L)
+                        entries.add(
+                            PlaylistEntry(
+                                id = vidId.ifBlank { "${i}_${resolvedUrl.hashCode()}" },
+                                title = title,
+                                url = resolvedUrl,
+                                durationSec = dur
+                            )
+                        )
+                    }
+                }
+                if (entries.isEmpty()) {
+                    error("No downloadable videos found in this playlist.")
+                }
+                PlaylistProbeResult(
+                    playlistUrl = cleanUrl,
+                    title = playlistTitle,
+                    uploader = uploader,
+                    entries = entries
                 )
             }.recoverCatching { err ->
                 throw IllegalStateException(friendlyError(err.message.orEmpty(), cleanUrl, jsEngineUsed, ytVer))

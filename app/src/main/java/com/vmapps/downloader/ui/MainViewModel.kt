@@ -28,6 +28,8 @@ import com.vmapps.downloader.engine.MediaFormatOption
 import com.vmapps.downloader.engine.MediaProbeResult
 import com.vmapps.downloader.engine.JsEngineCheck
 import com.vmapps.downloader.engine.NativeTorrentManager
+import com.vmapps.downloader.engine.PlaylistEntry
+import com.vmapps.downloader.engine.PlaylistProbeResult
 import com.vmapps.downloader.engine.YtDlpRuntime
 import com.vmapps.downloader.engine.YtDlpVideoExtractor
 import com.vmapps.downloader.service.DownloadForegroundService
@@ -40,8 +42,21 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.util.UUID
+
+enum class BatchQualityPreset(val label: String, val extension: String, val isAudioOnly: Boolean, val formatSelector: String, val audioFormat: String?) {
+    V720("720p MP4", "mp4", false, "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best", null),
+    V480("480p MP4", "mp4", false, "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best", null),
+    V360("360p MP4", "mp4", false, "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]/best", null),
+    VBEST("Best MP4", "mp4", false, "bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best", null),
+    M4A("M4A Audio", "m4a", true, "bestaudio/best", "m4a"),
+    MP3("MP3 Audio", "mp3", true, "bestaudio/best", "mp3"),
+    OPUS("Opus Audio", "opus", true, "bestaudio/best", "opus")
+}
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as VmDownloaderApp
@@ -60,8 +75,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAnalyzing = MutableStateFlow(false)
     val isAnalyzing: StateFlow<Boolean> = _isAnalyzing
 
+    private val maxConcurrentMediaDownloads = 2
+    private val mediaDownloadSemaphore = Semaphore(permits = maxConcurrentMediaDownloads)
+    private val cancelledMediaIds = ConcurrentHashMap.newKeySet<String>()
+
     private val _mediaProbe = MutableStateFlow<MediaProbeResult?>(null)
     val mediaProbe: StateFlow<MediaProbeResult?> = _mediaProbe
+
+    private val _playlistProbe = MutableStateFlow<PlaylistProbeResult?>(null)
+    val playlistProbe: StateFlow<PlaylistProbeResult?> = _playlistProbe
+
+    private val _isProbingPlaylist = MutableStateFlow(false)
+    val isProbingPlaylist: StateFlow<Boolean> = _isProbingPlaylist
 
     private val _directFileProbe = MutableStateFlow<DirectFileProbe?>(null)
     val directFileProbe: StateFlow<DirectFileProbe?> = _directFileProbe
@@ -126,6 +151,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectFilter(filter: TransferFilter) { _selectedFilter.value = filter }
 
     fun dismissMediaProbe() { _mediaProbe.value = null }
+    fun dismissPlaylistProbe() {
+        _playlistProbe.value = null
+        _isProbingPlaylist.value = false
+    }
     fun dismissDirectFileProbe() { _directFileProbe.value = null }
 
     fun refreshMobileDataState() {
@@ -207,6 +236,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             DownloadType.VIDEO, DownloadType.CLOUD_LINK -> {
+                if (SmartLinkDetector.isYouTubePlaylist(cleanUrl)) {
+                    refreshMobileDataState()
+                    _isProbingPlaylist.value = true
+                    _playlistProbe.value = null
+                    _inputError.value = null
+                    viewModelScope.launch {
+                        val res = ytDlpExtractor.probePlaylist(cleanUrl)
+                        _isProbingPlaylist.value = false
+                        res.fold(
+                            onSuccess = { pl -> _playlistProbe.value = pl },
+                            onFailure = { err ->
+                                _inputError.value = err.localizedMessage ?: "Could not load playlist"
+                                Toast.makeText(app, _inputError.value, Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+                    return
+                }
                 refreshMobileDataState()
                 _quickSheetUrl.value = cleanUrl
                 _mediaProbe.value = null
@@ -273,28 +320,126 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             prefs.setUserShutdown(false)
             DownloadForegroundService.start(app)
 
-            val initial = TransferItem(
+            enqueueQueuedMediaTask(
                 id = id,
-                url = probe.url,
-                fileName = safeName,
-                savePath = "",
-                type = mediaType,
-                state = DownloadState.DOWNLOADING,
-                downloadedBytes = 0L,
-                totalBytes = totalEstimate
-            )
-            dao.upsert(DownloadEntity.fromDomain(initial))
-
-            val res = ytDlpExtractor.downloadWithFormat(
                 pageUrl = probe.url,
                 title = effectiveTitle,
+                safeName = safeName,
+                option = option,
+                mediaType = mediaType,
+                totalEstimate = totalEstimate,
+                showToastOnFinish = true
+            )
+        }
+    }
+
+
+    fun enqueuePlaylistBatch(entries: List<PlaylistEntry>, preset: BatchQualityPreset) {
+        _playlistProbe.value = null
+        if (entries.isEmpty()) return
+        val mediaType = if (preset.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
+        val option = MediaFormatOption(
+            formatId = "batch_${preset.name.lowercase()}",
+            label = preset.label,
+            extension = preset.extension,
+            isAudioOnly = preset.isAudioOnly,
+            ytdlpFormatSelector = preset.formatSelector,
+            audioExtractFormat = preset.audioFormat,
+            requiresMergeOrTranscode = true
+        )
+        viewModelScope.launch {
+            prefs.setUserShutdown(false)
+            DownloadForegroundService.start(app)
+            val tasks = entries.map { entry ->
+                val id = UUID.randomUUID().toString()
+                val safeName = "${entry.title.replace(Regex("[\\/:*?\"<>|]"), "_").take(80)}.${preset.extension}"
+                val initial = TransferItem(
+                    id = id,
+                    url = entry.url,
+                    fileName = safeName,
+                    savePath = "",
+                    type = mediaType,
+                    state = DownloadState.QUEUED,
+                    downloadedBytes = 0L,
+                    totalBytes = -1L,
+                    errorHint = if (AppUpdateChecker.isHindi(app)) "क्यू में प्रतीक्षा (अधिकतम 2 एक साथ)" else "Waiting in queue (max $maxConcurrentMediaDownloads active)"
+                )
+                dao.upsert(DownloadEntity.fromDomain(initial))
+                Triple(id, entry, safeName)
+            }
+            val addedMsg = if (AppUpdateChecker.isHindi(app)) {
+                "${tasks.size} आइटम क्यू में जोड़े गए (एक साथ अधिकतम 2 चलेंगे)"
+            } else {
+                "Queued ${tasks.size} items (max $maxConcurrentMediaDownloads at a time)"
+            }
+            Toast.makeText(app, addedMsg, Toast.LENGTH_SHORT).show()
+
+            tasks.forEach { (id, entry, safeName) ->
+                viewModelScope.launch {
+                    enqueueQueuedMediaTask(
+                        id = id,
+                        pageUrl = entry.url,
+                        title = entry.title,
+                        safeName = safeName,
+                        option = option,
+                        mediaType = mediaType,
+                        totalEstimate = -1L,
+                        showToastOnFinish = false
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun enqueueQueuedMediaTask(
+        id: String,
+        pageUrl: String,
+        title: String,
+        safeName: String,
+        option: MediaFormatOption,
+        mediaType: DownloadType,
+        totalEstimate: Long,
+        showToastOnFinish: Boolean
+    ) {
+        val initial = TransferItem(
+            id = id,
+            url = pageUrl,
+            fileName = safeName,
+            savePath = "",
+            type = mediaType,
+            state = DownloadState.QUEUED,
+            downloadedBytes = 0L,
+            totalBytes = totalEstimate,
+            errorHint = if (AppUpdateChecker.isHindi(app)) "क्यू में प्रतीक्षा (अधिकतम 2 एक साथ)" else "Waiting in queue (max $maxConcurrentMediaDownloads active)"
+        )
+        cancelledMediaIds.remove(id)
+        dao.upsert(DownloadEntity.fromDomain(initial))
+
+        mediaDownloadSemaphore.withPermit {
+            if (cancelledMediaIds.remove(id)) {
+                return@withPermit
+            }
+            dao.upsert(
+                DownloadEntity.fromDomain(
+                    initial.copy(
+                        state = DownloadState.DOWNLOADING,
+                        errorHint = null,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            )
+            val res = ytDlpExtractor.downloadWithFormat(
+                pageUrl = pageUrl,
+                title = title,
                 option = option,
                 sortByType = settings.value.sortByType,
                 processId = id
             ) { percent, etaSec, _ ->
+                if (cancelledMediaIds.contains(id)) return@downloadWithFormat
                 val estDone = if (totalEstimate > 0L) (totalEstimate * percent) / 100L else percent.toLong()
                 val estTotal = if (totalEstimate > 0L) totalEstimate else 100L
                 viewModelScope.launch {
+                    if (cancelledMediaIds.contains(id)) return@launch
                     dao.upsert(
                         DownloadEntity.fromDomain(
                             initial.copy(
@@ -308,7 +453,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-
+            if (cancelledMediaIds.remove(id)) {
+                return@withPermit
+            }
             res.fold(
                 onSuccess = { outFile ->
                     dao.upsert(
@@ -324,8 +471,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             )
                         )
                     )
-                    val msg = if (AppUpdateChecker.isHindi(app)) "सेव हो गया: ${outFile.name}" else "Saved: ${outFile.name}"
-                    Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+                    if (showToastOnFinish) {
+                        val msg = if (AppUpdateChecker.isHindi(app)) "सेव हो गया: ${outFile.name}" else "Saved: ${outFile.name}"
+                        Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+                    }
                 },
                 onFailure = { err ->
                     dao.upsert(
@@ -382,6 +531,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             torrentManager.pause(id)
             return@launch
         }
+        cancelledMediaIds.add(id)
         ytDlpExtractor.cancel(id)
         engine.pause(id)
     }
@@ -403,6 +553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
             torrentManager.remove(id, deleteFiles = false)
         }
+        cancelledMediaIds.add(id)
         ytDlpExtractor.cancel(id)
         engine.remove(id, deleteFile = false)
     }

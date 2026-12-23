@@ -1,7 +1,7 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
-use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ManagedTorrent, Session, SessionOptions, TorrentStatsState};
+use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ManagedTorrent, Session, SessionOptions, SessionPersistenceConfig, TorrentStatsState};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -74,10 +74,15 @@ fn get_or_init_session(output_dir: &str) -> Result<Arc<Session>, String> {
     }
     let dir_path = PathBuf::from(output_dir);
     let _ = std::fs::create_dir_all(&dir_path);
+    let state_dir = dir_path.join(".vm_rqbit_state");
+    let _ = std::fs::create_dir_all(&state_dir);
     let sess = RUNTIME
         .block_on(async {
             let mut opts = SessionOptions::default();
             opts.fastresume = true;
+            opts.persistence = Some(SessionPersistenceConfig::Json {
+                folder: Some(state_dir),
+            });
             opts.dht = Some(DhtSessionConfig {
                 bootstrap_addrs: None,
                 port: None,
@@ -96,7 +101,7 @@ pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeEn
     mut env: JNIEnv,
     _class: JClass,
 ) -> jstring {
-    to_jstring(&mut env, "VM Rust Core v2.2.0 (librqbit 9.1.0 · arm64-v8a)")
+    to_jstring(&mut env, "VM Rust Core v2.6.0 (librqbit 9.1.0 · arm64-v8a)")
 }
 
 #[no_mangle]

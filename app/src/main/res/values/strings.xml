@@ -68,6 +68,12 @@
     <string name="cat_video">Video</string>
     <string name="cat_audio">Audio</string>
     <string name="cat_torrent">Torrent</string>
+    <string name="playlist_loading_title">Loading playlist...</string>
+    <string name="playlist_loading_sub">Reading videos from YouTube playlist</string>
+    <string name="playlist_queue_limit_note">Max 2 downloads at a time</string>
+    <string name="playlist_quality_label">Quality for selected videos</string>
+    <string name="playlist_select_all">Select all</string>
+    <string name="playlist_download_selected">Download (%1$d)</string>
 </resources>
 
 

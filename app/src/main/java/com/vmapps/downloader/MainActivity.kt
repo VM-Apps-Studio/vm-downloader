@@ -106,6 +106,8 @@ class MainActivity : ComponentActivity() {
             val inputError by viewModel.inputError.collectAsState()
             val isAnalyzing by viewModel.isAnalyzing.collectAsState()
             val mediaProbe by viewModel.mediaProbe.collectAsState()
+            val playlistProbe by viewModel.playlistProbe.collectAsState()
+            val isProbingPlaylist by viewModel.isProbingPlaylist.collectAsState()
             val directFileProbe by viewModel.directFileProbe.collectAsState()
             val copiedLink by viewModel.copiedLink.collectAsState()
             val quickSheetUrl by viewModel.quickSheetUrl.collectAsState()
@@ -142,6 +144,8 @@ class MainActivity : ComponentActivity() {
                                 copiedLink = copiedLink,
                                 quickSheetUrl = quickSheetUrl,
                                 mediaProbe = mediaProbe,
+                                playlistProbe = playlistProbe,
+                                isProbingPlaylist = isProbingPlaylist,
                                 directFileProbe = directFileProbe,
                                 sortByType = settings.sortByType,
                                 isMobileData = isMobileData,
@@ -153,6 +157,8 @@ class MainActivity : ComponentActivity() {
                                 onPickMediaFormat = { probe, opt, customName ->
                                     viewModel.startMediaFormatDownload(probe, opt, customName)
                                 },
+                                onDismissPlaylist = viewModel::dismissPlaylistProbe,
+                                onConfirmPlaylist = viewModel::enqueuePlaylistBatch,
                                 onConfirmDirectFile = { probe -> viewModel.startDirectDownload(probe.url, probe.fileName) },
                                 onDismissDirectProbe = viewModel::dismissDirectFileProbe,
                                 onOpenFile = viewModel::openDownloadedFile,
