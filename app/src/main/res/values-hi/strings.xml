@@ -51,7 +51,7 @@
     <string name="guide_audio_title">ऑडियो डाउनलोड</string>
     <string name="guide_audio_sub">M4A, MP3, Opus — वीडियो लिंक, JioSaavn, SoundCloud से</string>
     <string name="guide_torrent_title">टोरेंट / मैग्नेट लिंक</string>
-    <string name="guide_torrent_sub">ऐप के अंदर ही नेटिव टोरेंट डाउनलोड (arm64-v8a · librqbit)</string>
+    <string name="guide_torrent_sub">मैग्नेट लिंक पेस्ट करें या .torrent फ़ाइल सीधे खोलें</string>
     <string name="badge_fast_direct">FAST · सीधा डाउनलोड</string>
     <string name="badge_hd_merge">HD · मर्ज / कन्वर्ट</string>
     <string name="banner_copied_title">कॉपी किया गया लिंक डाउनलोड करें?</string>

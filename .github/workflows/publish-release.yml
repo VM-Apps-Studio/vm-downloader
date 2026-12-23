@@ -84,10 +84,16 @@ jobs:
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "asset_name=$ASSET_NAME" >> "$GITHUB_OUTPUT"
+          RAW_MSG=$(git log -1 --pretty=%s | sed -E 's/^v[0-9.]+[: -]*//i')
+          if [ -z "$RAW_MSG" ]; then
+            RAW_MSG="Performance improvements and stability updates."
+          fi
+          echo "release_notes=$RAW_MSG" >> "$GITHUB_OUTPUT"
 
       - name: Publish APK and update versions.json in shared releases repo
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::warning::RELEASES_TOKEN secret is not set. Skipping shared release publish."
@@ -98,12 +104,12 @@ jobs:
           ASSET="${{ steps.meta.outputs.asset_name }}"
           APK_URL="https://github.com/${RELEASES_REPO}/releases/download/${TAG}/${ASSET}"
 
-          gh release create "$TAG" "$ASSET"             -R "$RELEASES_REPO"             --title "VM Downloader v${{ steps.meta.outputs.version_name }}"             --notes "VM Downloader v${{ steps.meta.outputs.version_name }} release build."             || gh release upload "$TAG" "$ASSET" -R "$RELEASES_REPO" --clobber
+          gh release create "$TAG" "$ASSET"             -R "$RELEASES_REPO"             --title "VM Downloader v${{ steps.meta.outputs.version_name }}"             --notes "${{ steps.meta.outputs.release_notes }}"             || gh release upload "$TAG" "$ASSET" -R "$RELEASES_REPO" --clobber
 
           git clone "https://x-access-token:${GH_TOKEN}@github.com/${RELEASES_REPO}.git" releases-repo
           cd releases-repo
           python3 - <<PY
-          import json
+          import json, os
           from pathlib import Path
 
           p = Path("versions.json")
@@ -113,7 +119,7 @@ jobs:
               "versionName": "${{ steps.meta.outputs.version_name }}",
               "apkUrl": "${APK_URL}",
               "downloadUrl": "${APK_URL}",
-              "releaseNotes": "Performance improvements and stability updates."
+              "releaseNotes": os.environ.get("RELEASE_NOTES", "").strip() or "Performance improvements and stability updates."
           }
           p.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
           PY

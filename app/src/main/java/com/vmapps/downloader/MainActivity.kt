@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
                                     onClick = { viewModel.startUpdateDownloadAndInstall() },
                                     enabled = !isDownloadingUpdate
                                 ) {
-                                    Text(stringResource(R.string.update_dialog_confirm))
+                                    Text(if (isDownloadingUpdate) "$updateProgress%" else stringResource(R.string.update_dialog_confirm))
                                 }
                             },
                             dismissButton = {
