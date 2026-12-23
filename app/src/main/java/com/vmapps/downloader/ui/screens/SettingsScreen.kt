@@ -42,6 +42,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,7 +99,7 @@ fun SettingsScreen(
             KpiTile("Total", "${stats.totalItems}", Modifier.weight(1f))
             KpiTile("Done", "${stats.finishedCount}", Modifier.weight(1f))
             KpiTile("Active", "${stats.activeCount}", Modifier.weight(1f))
-            KpiTile("Data", formatBytes(stats.totalDownloadedBytes), Modifier.weight(1.25f))
+            KpiTile("Data", formatBytes(stats.totalDownloadedBytes), Modifier.weight(1f))
         }
 
         // Engine Status Card
@@ -272,21 +277,52 @@ private fun KpiTile(label: String, value: String, modifier: Modifier = Modifier)
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            AutoFitKpiText(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1
+                maxFontSp = 16f,
+                minFontSp = 10f
             )
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
             )
         }
     }
+}
+
+/**
+ * Universally auto-shrinks numeric/size values inside fixed-width KPI boxes so text never clips or overflows.
+ */
+@Composable
+private fun AutoFitKpiText(
+    text: String,
+    maxFontSp: Float,
+    minFontSp: Float
+) {
+    var fontSizeSp by remember(text) { mutableFloatStateOf(maxFontSp) }
+    var readyToDraw by remember(text) { mutableFloatStateOf(0f) }
+
+    Text(
+        text = text,
+        fontSize = fontSizeSp.sp,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.drawWithContent {
+            if (readyToDraw > 0f) drawContent()
+        },
+        onTextLayout = { result ->
+            if (result.didOverflowWidth && fontSizeSp > minFontSp) {
+                fontSizeSp = (fontSizeSp - 0.5f).coerceAtLeast(minFontSp)
+            } else {
+                readyToDraw = 1f
+            }
+        }
+    )
 }
 
 @Composable
