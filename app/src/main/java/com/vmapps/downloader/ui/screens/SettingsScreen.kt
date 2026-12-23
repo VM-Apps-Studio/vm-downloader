@@ -10,15 +10,20 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Memory
@@ -50,6 +55,7 @@ import com.vmapps.downloader.data.prefs.AppSettings
 import com.vmapps.downloader.data.stats.DownloadStats
 import com.vmapps.downloader.engine.RustCoreBridge
 import com.vmapps.downloader.ui.formatBytes
+import com.vmapps.downloader.ui.theme.VmThemeVariant
 
 @Composable
 fun SettingsScreen(
@@ -63,6 +69,7 @@ fun SettingsScreen(
     onSortByType: (Boolean) -> Unit,
     onBoostMode: (Boolean) -> Unit,
     onDarkTheme: (Boolean) -> Unit,
+    onThemeVariant: (String) -> Unit,
     onExportBackup: () -> Unit,
     onCheckUpdates: () -> Unit,
     onUpdateVideoEngine: () -> Unit
@@ -141,7 +148,47 @@ fun SettingsScreen(
                 RowDivider()
                 SettingToggleRow(Icons.Default.Bolt, stringResource(R.string.setting_boost_mode), settings.boostMode, onBoostMode)
                 RowDivider()
-                SettingToggleRow(Icons.Default.DarkMode, stringResource(R.string.setting_dark_theme), settings.darkTheme, onDarkTheme)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(text = stringResource(R.string.setting_theme_label), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val activeKey = settings.themeVariant
+                        VmThemeVariant.entries.forEach { variant ->
+                            val selected = variant.key == activeKey
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 30.dp else 24.dp)
+                                    .clip(CircleShape)
+                                    .background(variant.swatch)
+                                    .border(
+                                        width = if (selected) 2.5.dp else 1.dp,
+                                        color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                                        shape = CircleShape
+                                    )
+                                    .clickable { onThemeVariant(variant.key) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = variant.key,
+                                        tint = if (variant.isDark) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -167,26 +214,26 @@ fun SettingsScreen(
                         }
                     }
                 }
-                OutlinedButton(
+                Button(
                     onClick = onCheckUpdates,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp)
                 ) {
-                    Text(stringResource(R.string.setting_check_updates))
+                    Text(stringResource(R.string.setting_check_updates), fontWeight = FontWeight.SemiBold)
                 }
             }
         }
 
-        Button(
+        OutlinedButton(
             onClick = onExportBackup,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
+                .height(46.dp),
             shape = RoundedCornerShape(14.dp)
         ) {
             Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(R.string.setting_backup_export), fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.setting_backup_export), fontWeight = FontWeight.Medium)
         }
 
         Spacer(modifier = Modifier.height(12.dp))

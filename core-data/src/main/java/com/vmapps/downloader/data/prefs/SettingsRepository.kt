@@ -19,6 +19,7 @@ data class AppSettings(
     val browserAdBlock: Boolean = true,
     val browserPrivateMode: Boolean = false,
     val darkTheme: Boolean = true,
+    val themeVariant: String = "MIDNIGHT_CYAN",
     val userShutdown: Boolean = false,
     val language: String = "hi"
 )
@@ -34,6 +35,7 @@ class SettingsRepository(private val context: Context) {
         val BROWSER_AD_BLOCK = booleanPreferencesKey("browser_ad_block")
         val BROWSER_PRIVATE_MODE = booleanPreferencesKey("browser_private_mode")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
+        val THEME_VARIANT = stringPreferencesKey("theme_variant")
         val USER_SHUTDOWN = booleanPreferencesKey("user_shutdown")
         val LANGUAGE = stringPreferencesKey("language")
     }
@@ -48,6 +50,7 @@ class SettingsRepository(private val context: Context) {
             browserAdBlock = prefs[Keys.BROWSER_AD_BLOCK] ?: true,
             browserPrivateMode = prefs[Keys.BROWSER_PRIVATE_MODE] ?: false,
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
+            themeVariant = prefs[Keys.THEME_VARIANT] ?: "MIDNIGHT_CYAN",
             userShutdown = prefs[Keys.USER_SHUTDOWN] ?: false,
             language = prefs[Keys.LANGUAGE] ?: "hi"
         )
@@ -61,6 +64,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setBrowserAdBlock(enabled: Boolean) { context.dataStore.edit { it[Keys.BROWSER_AD_BLOCK] = enabled } }
     suspend fun setBrowserPrivateMode(enabled: Boolean) { context.dataStore.edit { it[Keys.BROWSER_PRIVATE_MODE] = enabled } }
     suspend fun setDarkTheme(enabled: Boolean) { context.dataStore.edit { it[Keys.DARK_THEME] = enabled } }
+    suspend fun setThemeVariant(variant: String) { context.dataStore.edit { it[Keys.THEME_VARIANT] = variant; it[Keys.DARK_THEME] = variant != "DAYLIGHT" } }
     suspend fun setUserShutdown(shutdown: Boolean) { context.dataStore.edit { it[Keys.USER_SHUTDOWN] = shutdown } }
     suspend fun setLanguage(lang: String) { context.dataStore.edit { it[Keys.LANGUAGE] = lang } }
 }

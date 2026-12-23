@@ -9,7 +9,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val VmDarkColors = darkColorScheme(
+enum class VmThemeVariant(val key: String, val swatch: Color, val isDark: Boolean) {
+    MIDNIGHT_CYAN("MIDNIGHT_CYAN", Color(0xFF38BDF8), true),
+    AMOLED_BLACK("AMOLED_BLACK", Color(0xFF22D3EE), true),
+    EMERALD("EMERALD", Color(0xFF34D399), true),
+    ROYAL_VIOLET("ROYAL_VIOLET", Color(0xFFA78BFA), true),
+    DAYLIGHT("DAYLIGHT", Color(0xFF0284C7), false);
+
+    companion object {
+        fun fromKey(key: String?): VmThemeVariant =
+            entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: MIDNIGHT_CYAN
+    }
+}
+
+private val MidnightCyanColors = darkColorScheme(
     primary = Color(0xFF38BDF8),
     onPrimary = Color(0xFF062033),
     primaryContainer = Color(0xFF0C3B59),
@@ -32,7 +45,76 @@ private val VmDarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFECACA)
 )
 
-private val VmLightColors = lightColorScheme(
+private val AmoledBlackColors = darkColorScheme(
+    primary = Color(0xFF22D3EE),
+    onPrimary = Color(0xFF002026),
+    primaryContainer = Color(0xFF083344),
+    onPrimaryContainer = Color(0xFFCFFAFE),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF041F30),
+    secondaryContainer = Color(0xFF0B253A),
+    onSecondaryContainer = Color(0xFFBAE6FD),
+    tertiary = Color(0xFF34D399),
+    background = Color(0xFF000000),
+    surface = Color(0xFF0A0D12),
+    surfaceVariant = Color(0xFF141923),
+    onBackground = Color(0xFFF8FAFC),
+    onSurface = Color(0xFFF8FAFC),
+    onSurfaceVariant = Color(0xFF94A3B8),
+    outline = Color(0xFF27303F),
+    outlineVariant = Color(0xFF1B2230),
+    error = Color(0xFFF87171),
+    errorContainer = Color(0xFF450A0A),
+    onErrorContainer = Color(0xFFFECACA)
+)
+
+private val EmeraldColors = darkColorScheme(
+    primary = Color(0xFF34D399),
+    onPrimary = Color(0xFF032318),
+    primaryContainer = Color(0xFF064E3B),
+    onPrimaryContainer = Color(0xFFA7F3D0),
+    secondary = Color(0xFF2DD4BF),
+    onSecondary = Color(0xFF052E2B),
+    secondaryContainer = Color(0xFF115E59),
+    onSecondaryContainer = Color(0xFF99F6E4),
+    tertiary = Color(0xFF38BDF8),
+    background = Color(0xFF07110E),
+    surface = Color(0xFF0E1B17),
+    surfaceVariant = Color(0xFF152721),
+    onBackground = Color(0xFFECFDF5),
+    onSurface = Color(0xFFECFDF5),
+    onSurfaceVariant = Color(0xFF8FAEA3),
+    outline = Color(0xFF254137),
+    outlineVariant = Color(0xFF1A3129),
+    error = Color(0xFFF87171),
+    errorContainer = Color(0xFF450A0A),
+    onErrorContainer = Color(0xFFFECACA)
+)
+
+private val RoyalVioletColors = darkColorScheme(
+    primary = Color(0xFFA78BFA),
+    onPrimary = Color(0xFF1F103D),
+    primaryContainer = Color(0xFF3B2472),
+    onPrimaryContainer = Color(0xFFEDE9FE),
+    secondary = Color(0xFF38BDF8),
+    onSecondary = Color(0xFF062033),
+    secondaryContainer = Color(0xFF1E3A5F),
+    onSecondaryContainer = Color(0xFFBAE6FD),
+    tertiary = Color(0xFFF472B6),
+    background = Color(0xFF0C0A18),
+    surface = Color(0xFF151226),
+    surfaceVariant = Color(0xFF1F1A36),
+    onBackground = Color(0xFFF5F3FF),
+    onSurface = Color(0xFFF5F3FF),
+    onSurfaceVariant = Color(0xFFA69EC4),
+    outline = Color(0xFF352E54),
+    outlineVariant = Color(0xFF262040),
+    error = Color(0xFFF87171),
+    errorContainer = Color(0xFF450A0A),
+    onErrorContainer = Color(0xFFFECACA)
+)
+
+private val DaylightColors = lightColorScheme(
     primary = Color(0xFF0284C7),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFE0F2FE),
@@ -61,10 +143,19 @@ private val VmShapes = Shapes(
 @Composable
 fun VmDownloaderTheme(
     darkTheme: Boolean = true,
+    themeVariantKey: String = "MIDNIGHT_CYAN",
     content: @Composable () -> Unit
 ) {
+    val variant = VmThemeVariant.fromKey(themeVariantKey)
+    val scheme = when {
+        variant == VmThemeVariant.DAYLIGHT || (!darkTheme && themeVariantKey == "MIDNIGHT_CYAN") -> DaylightColors
+        variant == VmThemeVariant.AMOLED_BLACK -> AmoledBlackColors
+        variant == VmThemeVariant.EMERALD -> EmeraldColors
+        variant == VmThemeVariant.ROYAL_VIOLET -> RoyalVioletColors
+        else -> MidnightCyanColors
+    }
     MaterialTheme(
-        colorScheme = if (darkTheme) VmDarkColors else VmLightColors,
+        colorScheme = scheme,
         shapes = VmShapes,
         content = content
     )

@@ -32,18 +32,25 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.DriveFileMove
+import androidx.compose.material.icons.filled.FileCopy
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -89,6 +96,8 @@ import com.vmapps.downloader.engine.MediaProbeResult
 import com.vmapps.downloader.engine.PlaylistEntry
 import com.vmapps.downloader.engine.PlaylistProbeResult
 import com.vmapps.downloader.ui.BatchQualityPreset
+import com.vmapps.downloader.ui.DownloadSortOrder
+import com.vmapps.downloader.ui.FileActionsHelper
 import com.vmapps.downloader.ui.components.MediaPlayerDialog
 import com.vmapps.downloader.ui.components.isPlayableMedia
 import com.vmapps.downloader.ui.formatBytes
@@ -100,6 +109,7 @@ fun DownloadsScreen(
     transfers: List<TransferItem>,
     allTransfers: List<TransferItem>,
     selectedFilter: TransferFilter,
+    sortOrder: DownloadSortOrder,
     inputError: String?,
     isAnalyzing: Boolean,
     copiedLink: String?,
@@ -111,6 +121,7 @@ fun DownloadsScreen(
     sortByType: Boolean,
     isMobileData: Boolean,
     onSelectFilter: (TransferFilter) -> Unit,
+    onSelectSortOrder: (DownloadSortOrder) -> Unit,
     onAcceptCopiedLink: () -> Unit,
     onDismissCopiedLink: () -> Unit,
     onAnalyzeLink: (String) -> Unit,
@@ -121,6 +132,9 @@ fun DownloadsScreen(
     onConfirmDirectFile: (DirectFileProbe) -> Unit,
     onDismissDirectProbe: () -> Unit,
     onOpenFile: (TransferItem) -> Unit,
+    onMoveFile: (TransferItem) -> Unit,
+    onCopyFile: (TransferItem) -> Unit,
+    onShareFile: (TransferItem) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onRemove: (String) -> Unit,
@@ -129,6 +143,7 @@ fun DownloadsScreen(
     onRetryFailed: () -> Unit
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
+    var showSortMenu by remember { mutableStateOf(false) }
     var showFullOptions by remember(quickSheetUrl) { mutableStateOf(false) }
     var quickModeAudio by remember(quickSheetUrl) { mutableStateOf(false) }
     var categoryTab by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Torrent
@@ -169,12 +184,54 @@ fun DownloadsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            // Top Header
-            Text(
-                text = stringResource(R.string.app_name),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
+            // Top Header with symbolic Sort Menu button
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Box {
+                    IconButton(onClick = { showSortMenu = true }) {
+                        Icon(
+                            imageVector = Icons.Default.SwapVert,
+                            contentDescription = stringResource(R.string.action_sort),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false }
+                    ) {
+                        val options = listOf(
+                            DownloadSortOrder.NEWEST to R.string.sort_newest,
+                            DownloadSortOrder.ACTIVE_FIRST to R.string.sort_active_first,
+                            DownloadSortOrder.LARGEST_FIRST to R.string.sort_largest,
+                            DownloadSortOrder.NAME_ASC to R.string.sort_name,
+                            DownloadSortOrder.TYPE to R.string.sort_type
+                        )
+                        options.forEach { (order, labelRes) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(labelRes),
+                                        fontWeight = if (order == sortOrder) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (order == sortOrder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    showSortMenu = false
+                                    onSelectSortOrder(order)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
 
             // Auto Clipboard Detection Banner
             if (!copiedLink.isNullOrBlank()) {
@@ -312,21 +369,23 @@ fun DownloadsScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Filter Pills with Live Counts
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val chips = listOf(
-                    Triple(TransferFilter.ALL, R.string.filter_all, countAll),
-                    Triple(TransferFilter.ACTIVE, R.string.filter_active, countActive),
-                    Triple(TransferFilter.PAUSED, R.string.filter_paused, countPaused),
-                    Triple(TransferFilter.FINISHED, R.string.filter_done, countDone),
-                    Triple(TransferFilter.ERRORS, R.string.filter_errors, countError)
-                )
-                items(chips) { (filter, labelRes, count) ->
-                    FilterChip(
-                        selected = selectedFilter == filter,
-                        onClick = { onSelectFilter(filter) },
-                        label = { Text("${stringResource(labelRes)}  $count") }
+            // Status Filter Pills (shown when downloads exist to avoid duplicate All 0 clutter)
+            if (allTransfers.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val chips = listOf(
+                        Triple(TransferFilter.ALL, R.string.filter_all, countAll),
+                        Triple(TransferFilter.ACTIVE, R.string.filter_active, countActive),
+                        Triple(TransferFilter.PAUSED, R.string.filter_paused, countPaused),
+                        Triple(TransferFilter.FINISHED, R.string.filter_done, countDone),
+                        Triple(TransferFilter.ERRORS, R.string.filter_errors, countError)
                     )
+                    items(chips) { (filter, labelRes, count) ->
+                        FilterChip(
+                            selected = selectedFilter == filter,
+                            onClick = { onSelectFilter(filter) },
+                            label = { Text("${stringResource(labelRes)}  $count") }
+                        )
+                    }
                 }
             }
 
@@ -348,6 +407,9 @@ fun DownloadsScreen(
                             onOpen = {
                                 if (isPlayableMedia(item)) playingItem = item else onOpenFile(item)
                             },
+                            onMove = { onMoveFile(item) },
+                            onCopy = { onCopyFile(item) },
+                            onShare = { onShareFile(item) },
                             onPause = { onPause(item.id) },
                             onResume = { onResume(item.id) },
                             onRemove = { onRemove(item.id) }
@@ -929,10 +991,17 @@ private fun GuideRow(
 private fun TransferCard(
     item: TransferItem,
     onOpen: () -> Unit,
+    onMove: () -> Unit,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRemove: () -> Unit
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    val isSingleFile = remember(item.savePath, item.state) {
+        item.state == DownloadState.FINISHED && FileActionsHelper.isSingleExistingFile(item)
+    }
     val typeIcon = when (item.type) {
         DownloadType.VIDEO -> Icons.Default.VideoFile
         DownloadType.AUDIO -> Icons.Default.AudioFile
@@ -1002,6 +1071,39 @@ private fun TransferCard(
                     }
                     item.state != DownloadState.FINISHED -> {
                         IconButton(onClick = onResume) { Icon(Icons.Default.PlayArrow, contentDescription = "Resume") }
+                    }
+                }
+                if (isSingleFile) {
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.action_more))
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null) },
+                                text = { Text(stringResource(R.string.action_move_to_folder)) },
+                                onClick = {
+                                    showMenu = false
+                                    onMove()
+                                }
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Default.FileCopy, contentDescription = null) },
+                                text = { Text(stringResource(R.string.action_copy_to_folder)) },
+                                onClick = {
+                                    showMenu = false
+                                    onCopy()
+                                }
+                            )
+                            DropdownMenuItem(
+                                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                                text = { Text(stringResource(R.string.action_share)) },
+                                onClick = {
+                                    showMenu = false
+                                    onShare()
+                                }
+                            )
+                        }
                     }
                 }
                 IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Remove") }

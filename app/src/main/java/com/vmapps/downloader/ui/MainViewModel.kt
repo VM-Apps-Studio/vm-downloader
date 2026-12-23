@@ -48,6 +48,14 @@ import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.util.UUID
 
+enum class DownloadSortOrder {
+    NEWEST,
+    ACTIVE_FIRST,
+    LARGEST_FIRST,
+    NAME_ASC,
+    TYPE
+}
+
 enum class BatchQualityPreset(val label: String, val extension: String, val isAudioOnly: Boolean, val formatSelector: String, val audioFormat: String?) {
     V720("720p MP4", "mp4", false, "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]/best", null),
     V480("480p MP4", "mp4", false, "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]/best", null),
@@ -68,6 +76,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedFilter = MutableStateFlow(TransferFilter.ALL)
     val selectedFilter: StateFlow<TransferFilter> = _selectedFilter
+
+    private val _sortOrder = MutableStateFlow(DownloadSortOrder.NEWEST)
+    val sortOrder: StateFlow<DownloadSortOrder> = _sortOrder
 
     private val _inputError = MutableStateFlow<String?>(null)
     val inputError: StateFlow<String?> = _inputError
@@ -142,9 +153,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val transfers: StateFlow<List<TransferItem>> = combine(
         allTransfers,
-        _selectedFilter
-    ) { items, filter ->
-        when (filter) {
+        _selectedFilter,
+        _sortOrder
+    ) { items, filter, sort ->
+        val filtered = when (filter) {
             TransferFilter.ALL -> items
             TransferFilter.ACTIVE -> items.filter {
                 it.state in setOf(DownloadState.QUEUED, DownloadState.RESOLVING, DownloadState.DOWNLOADING, DownloadState.VERIFYING)
@@ -153,6 +165,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             TransferFilter.FINISHED -> items.filter { it.state == DownloadState.FINISHED }
             TransferFilter.ERRORS -> items.filter { it.state == DownloadState.ERROR || it.state == DownloadState.NEEDS_LINK }
         }
+        when (sort) {
+            DownloadSortOrder.NEWEST -> filtered.sortedByDescending { it.updatedAt }
+            DownloadSortOrder.ACTIVE_FIRST -> filtered.sortedWith(
+                compareBy<TransferItem> {
+                    when (it.state) {
+                        DownloadState.DOWNLOADING -> 0
+                        DownloadState.RESOLVING, DownloadState.VERIFYING -> 1
+                        DownloadState.QUEUED -> 2
+                        DownloadState.PAUSED -> 3
+                        DownloadState.ERROR, DownloadState.NEEDS_LINK -> 4
+                        DownloadState.FINISHED -> 5
+                    }
+                }.thenByDescending { it.updatedAt }
+            )
+            DownloadSortOrder.LARGEST_FIRST -> filtered.sortedByDescending { maxOf(it.totalBytes, it.downloadedBytes) }
+            DownloadSortOrder.NAME_ASC -> filtered.sortedBy { it.fileName.lowercase() }
+            DownloadSortOrder.TYPE -> filtered.sortedWith(
+                compareBy<TransferItem> {
+                    when (it.type) {
+                        DownloadType.VIDEO -> 0
+                        DownloadType.AUDIO -> 1
+                        DownloadType.TORRENT_MAGNET -> 2
+                        else -> 3
+                    }
+                }.thenByDescending { it.updatedAt }
+            )
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     init {
@@ -160,6 +199,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectFilter(filter: TransferFilter) { _selectedFilter.value = filter }
+    fun selectSortOrder(order: DownloadSortOrder) { _sortOrder.value = order }
 
     fun dismissMediaProbe() { _mediaProbe.value = null }
     fun dismissPlaylistProbe() {
@@ -523,6 +563,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun shareDownloadedFile(item: TransferItem) {
+        FileActionsHelper.shareFile(app, item).onFailure { err ->
+            Toast.makeText(app, err.localizedMessage ?: "Could not share file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun transferDownloadedFile(item: TransferItem, treeUri: android.net.Uri, move: Boolean) {
+        viewModelScope.launch {
+            val res = FileActionsHelper.transferToTreeUri(app, item, treeUri, move)
+            res.fold(
+                onSuccess = { fileName ->
+                    if (move) {
+                        dao.getById(item.id)?.let { entity ->
+                            dao.upsert(
+                                entity.copy(
+                                    savePath = "",
+                                    errorHint = if (AppUpdateChecker.isHindi(app)) "चुने गए फ़ोल्डर में मूव की गई" else "Moved to selected folder",
+                                    updatedAt = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                    val msg = if (AppUpdateChecker.isHindi(app)) {
+                        if (move) "मूव हो गई: $fileName" else "कॉपी हो गई: $fileName"
+                    } else {
+                        if (move) "Moved: $fileName" else "Copied: $fileName"
+                    }
+                    Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
+                },
+                onFailure = { err ->
+                    Toast.makeText(app, err.localizedMessage ?: "Transfer failed", Toast.LENGTH_LONG).show()
+                }
+            )
+        }
+    }
+
     fun openDownloadedFile(item: TransferItem) {
         val path = item.savePath
         if (path.isBlank()) return
@@ -643,6 +719,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setBrowserAdBlock(enabled: Boolean) = viewModelScope.launch { prefs.setBrowserAdBlock(enabled) }
     fun setBrowserPrivate(enabled: Boolean) = viewModelScope.launch { prefs.setBrowserPrivateMode(enabled) }
     fun setDarkTheme(enabled: Boolean) = viewModelScope.launch { prefs.setDarkTheme(enabled) }
+    fun setThemeVariant(variant: String) = viewModelScope.launch { prefs.setThemeVariant(variant) }
 
     fun exportBackup() = viewModelScope.launch {
         val json = BackupRestoreManager.exportToJson(settings.value, allTransfers.value)

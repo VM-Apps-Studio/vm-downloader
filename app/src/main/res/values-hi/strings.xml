@@ -79,6 +79,17 @@
     <string name="action_retry_failed">फेल हुए डाउनलोड दोबारा चलाएँ</string>
     <string name="player_open_external">दूसरे ऐप में खोलें</string>
     <string name="player_close">प्लेयर बंद करें</string>
+    <string name="setting_theme_label">थीम</string>
+    <string name="action_sort">सॉर्ट करें</string>
+    <string name="sort_newest">नए पहले</string>
+    <string name="sort_active_first">चल रहे पहले</string>
+    <string name="sort_largest">बड़े साइज़ पहले</string>
+    <string name="sort_name">नाम से (A → Z)</string>
+    <string name="sort_type">फ़ाइल प्रकार</string>
+    <string name="action_more">अन्य</string>
+    <string name="action_move_to_folder">फ़ोल्डर में मूव करें</string>
+    <string name="action_copy_to_folder">फ़ोल्डर में कॉपी करें</string>
+    <string name="action_share">शेयर करें</string>
 </resources>
 
 

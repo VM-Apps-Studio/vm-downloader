@@ -5,7 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.vmapps.downloader.data.model.TransferItem
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,6 +108,7 @@ class MainActivity : ComponentActivity() {
             val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsState()
             val updateProgress by viewModel.updateProgress.collectAsState()
             val selectedFilter by viewModel.selectedFilter.collectAsState()
+            val sortOrder by viewModel.sortOrder.collectAsState()
             val inputError by viewModel.inputError.collectAsState()
             val isAnalyzing by viewModel.isAnalyzing.collectAsState()
             val mediaProbe by viewModel.mediaProbe.collectAsState()
@@ -113,8 +119,20 @@ class MainActivity : ComponentActivity() {
             val quickSheetUrl by viewModel.quickSheetUrl.collectAsState()
             val isMobileData by viewModel.isMobileData.collectAsState()
             var tab by rememberSaveable { mutableIntStateOf(0) }
+            var pendingTransferItem by remember { mutableStateOf<TransferItem?>(null) }
+            var pendingTransferIsMove by remember { mutableStateOf(false) }
+            val folderPickerLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree()
+            ) { treeUri ->
+                val target = pendingTransferItem
+                val move = pendingTransferIsMove
+                pendingTransferItem = null
+                if (treeUri != null && target != null) {
+                    viewModel.transferDownloadedFile(target, treeUri, move)
+                }
+            }
 
-            VmDownloaderTheme(darkTheme = settings.darkTheme) {
+            VmDownloaderTheme(darkTheme = settings.darkTheme, themeVariantKey = settings.themeVariant) {
                 Scaffold(
                     bottomBar = {
                         NavigationBar {
@@ -139,6 +157,7 @@ class MainActivity : ComponentActivity() {
                                 transfers = transfers,
                                 allTransfers = allTransfers,
                                 selectedFilter = selectedFilter,
+                                sortOrder = sortOrder,
                                 inputError = inputError,
                                 isAnalyzing = isAnalyzing,
                                 copiedLink = copiedLink,
@@ -150,6 +169,7 @@ class MainActivity : ComponentActivity() {
                                 sortByType = settings.sortByType,
                                 isMobileData = isMobileData,
                                 onSelectFilter = viewModel::selectFilter,
+                                onSelectSortOrder = viewModel::selectSortOrder,
                                 onAcceptCopiedLink = viewModel::acceptCopiedLink,
                                 onDismissCopiedLink = viewModel::dismissCopiedLink,
                                 onAnalyzeLink = viewModel::analyzeOrAddLink,
@@ -162,6 +182,17 @@ class MainActivity : ComponentActivity() {
                                 onConfirmDirectFile = { probe -> viewModel.startDirectDownload(probe.url, probe.fileName) },
                                 onDismissDirectProbe = viewModel::dismissDirectFileProbe,
                                 onOpenFile = viewModel::openDownloadedFile,
+                                onMoveFile = { item ->
+                                    pendingTransferItem = item
+                                    pendingTransferIsMove = true
+                                    folderPickerLauncher.launch(null)
+                                },
+                                onCopyFile = { item ->
+                                    pendingTransferItem = item
+                                    pendingTransferIsMove = false
+                                    folderPickerLauncher.launch(null)
+                                },
+                                onShareFile = viewModel::shareDownloadedFile,
                                 onPause = viewModel::pause,
                                 onResume = viewModel::resume,
                                 onRemove = viewModel::remove,
@@ -180,6 +211,7 @@ class MainActivity : ComponentActivity() {
                                 onSortByType = viewModel::setSortByType,
                                 onBoostMode = viewModel::setBoostMode,
                                 onDarkTheme = viewModel::setDarkTheme,
+                                onThemeVariant = viewModel::setThemeVariant,
                                 onExportBackup = viewModel::exportBackup,
                                 onCheckUpdates = { viewModel.checkForUpdates(silent = false) },
                                 onUpdateVideoEngine = viewModel::updateVideoEngine

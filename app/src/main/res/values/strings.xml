@@ -79,6 +79,17 @@
     <string name="action_retry_failed">Retry all failed downloads</string>
     <string name="player_open_external">Open in external app</string>
     <string name="player_close">Close player</string>
+    <string name="setting_theme_label">Theme</string>
+    <string name="action_sort">Sort</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_active_first">Active first</string>
+    <string name="sort_largest">Largest first</string>
+    <string name="sort_name">Name (A → Z)</string>
+    <string name="sort_type">File type</string>
+    <string name="action_more">More</string>
+    <string name="action_move_to_folder">Move to folder</string>
+    <string name="action_copy_to_folder">Copy to folder</string>
+    <string name="action_share">Share</string>
 </resources>
 
 
