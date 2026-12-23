@@ -90,4 +90,12 @@
     <string name="guide_step_4_body">पूरी हुई ऑडियो या वीडियो फ़ाइल पर टैप करके ऐप के अंदर ही चलाएँ। सिंगल फ़ाइल के ⋮ मेनू से Move, Copy या Share करें।</string>
     <string name="guide_step_5_title">थीम, सॉर्ट और अपडेट</string>
     <string name="guide_step_5_body">Settings में 5 थीम रंगों में से चुनें, ऊपर के बार से Filter/Sort करें, और कभी भी Check for updates से नया वर्ज़न पाएँ।</string>
+    <string name="tab_discover">खोज</string>
+    <string name="discover_search_hint">खोजें या RSS फीड लिंक पेस्ट करें</string>
+    <string name="discover_open_rss">फीड / लिंक जोड़ें</string>
+    <string name="discover_tip">सीधे डाउनलोड्स में जोड़ने के लिए RSS/Atom फीड या मैग्नेट लिंक पेस्ट करें।</string>
+    <string name="browser_url_hint">खोजें या वेबसाइट लिंक लिखें</string>
+    <string name="browser_found_files">मिली फाइलें</string>
+    <string name="browser_private_badge">प्राइवेट</string>
+    <string name="browser_adblock_badge">ऐड-ब्लॉक</string>
 </resources>

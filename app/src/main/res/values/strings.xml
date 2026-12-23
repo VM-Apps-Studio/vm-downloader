@@ -90,4 +90,12 @@
     <string name="guide_step_4_body">Tap any finished audio or video to play inside the app. Use ⋮ on single files to Move, Copy, or Share.</string>
     <string name="guide_step_5_title">Themes, Sort &amp; Updates</string>
     <string name="guide_step_5_body">Switch between 5 color themes in Settings, use Filter/Sort icons in the top bar, and tap Check for updates anytime.</string>
+    <string name="tab_discover">Discover</string>
+    <string name="discover_search_hint">Search videos, files, or paste RSS feed URL</string>
+    <string name="discover_open_rss">Add feed / link</string>
+    <string name="discover_tip">Paste a direct RSS/Atom feed or magnet link to queue items right into Downloads.</string>
+    <string name="browser_url_hint">Search or enter website URL</string>
+    <string name="browser_found_files">Found files</string>
+    <string name="browser_private_badge">Private</string>
+    <string name="browser_adblock_badge">Ad-Block</string>
 </resources>
