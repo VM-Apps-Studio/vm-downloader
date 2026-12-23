@@ -2,8 +2,6 @@
 <resources>
     <string name="app_name">VM Downloader</string>
     <string name="tab_downloads">Downloads</string>
-    <string name="tab_discover">Discover</string>
-    <string name="tab_browser">Browser</string>
     <string name="tab_settings">Settings</string>
     <string name="hint_paste_link">Paste any video, file, cloud, or magnet link</string>
     <string name="btn_download">Download</string>
@@ -13,39 +11,23 @@
     <string name="filter_done">Done</string>
     <string name="filter_errors">Errors</string>
     <string name="empty_downloads">No downloads yet. Paste or share any link to start.</string>
-    <string name="discover_search_hint">Search videos, files, or paste RSS feed URL</string>
-    <string name="discover_open_rss">Add feed / link</string>
-    <string name="discover_tip">Paste a direct RSS/Atom feed or magnet link to queue items right into Downloads.</string>
-    <string name="browser_url_hint">Search or enter website URL</string>
-    <string name="browser_found_files">Found files</string>
-    <string name="browser_private_badge">Private</string>
-    <string name="browser_adblock_badge">Ad-Block</string>
     <string name="setting_wifi_only">Wi-Fi only</string>
     <string name="setting_charging_only">Only while charging</string>
     <string name="setting_boot_resume">Resume after restart</string>
     <string name="setting_sort_by_type">Sort downloads by type</string>
     <string name="setting_boost_mode">Boost mode (Wi-Fi + Mobile data)</string>
-    <string name="setting_browser_adblock">Browser ad blocking</string>
-    <string name="setting_browser_private">Private browsing mode</string>
-    <string name="setting_dark_theme">Dark theme</string>
     <string name="setting_backup_export">Export backup JSON</string>
     <string name="setting_engine_title">Power Engine Status</string>
-    <string name="stats_title">Download Summary</string>
-    <string name="quick_share_title">Quick Download</string>
-    <string name="quick_share_start">Start in background</string>
     <string name="setting_updates_title">App Updates</string>
     <string name="setting_check_updates">Check for updates</string>
     <string name="update_dialog_title">Update Available</string>
     <string name="update_dialog_confirm">Download &amp; Install</string>
     <string name="update_dialog_later">Later</string>
-    <string name="status_fetching_formats">Fetching formats...</string>
     <string name="picker_video_section">Video Quality</string>
     <string name="picker_audio_section">Audio Only</string>
     <string name="setting_update_ytdlp">Update Video Engine (yt-dlp)</string>
     <string name="action_clear">Clear</string>
     <string name="action_paste">Paste</string>
-    <string name="btn_fetch_formats">Fetch Video &amp; Audio</string>
-    <string name="btn_add_magnet">Add Magnet Link</string>
     <string name="guide_video_title">Video Downloads</string>
     <string name="guide_video_sub">YouTube, Instagram, Facebook, X, TikTok, Reddit, Vimeo</string>
     <string name="guide_audio_title">Audio Downloads</string>
@@ -71,7 +53,6 @@
     <string name="playlist_loading_title">Loading playlist...</string>
     <string name="playlist_loading_sub">Reading videos from YouTube playlist</string>
     <string name="playlist_queue_limit_note">Max 2 downloads at a time</string>
-    <string name="playlist_quality_label">Quality for selected videos</string>
     <string name="playlist_select_all">Select all</string>
     <string name="playlist_download_selected">Download (%1$d)</string>
     <string name="action_pause_all">Pause all incomplete downloads</string>
@@ -91,13 +72,22 @@
     <string name="action_copy_to_folder">Copy to folder</string>
     <string name="action_share">Share</string>
     <string name="hint_paste_link_short">Paste link or magnet</string>
-    <string name="playlist_video_preset_label">Video quality (auto-fallback if unavailable)</string>
     <string name="playlist_custom_quality">Choose exact quality</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_close">Close</string>
+    <string name="delete_confirm_title">Remove download?</string>
+    <string name="delete_confirm_msg">Remove "%1$s" from the list?</string>
+    <string name="setting_user_guide">User Guide</string>
+    <string name="guide_dialog_title">Quick User Guide</string>
+    <string name="guide_step_1_title">Single Video or Audio</string>
+    <string name="guide_step_1_body">Copy any link (YouTube, Instagram, Facebook, X) or tap + to paste. Pick MP4 quality or MP3/M4A/Opus audio and start.</string>
+    <string name="guide_step_2_title">Mixed YouTube Playlists</string>
+    <string name="guide_step_2_body">Paste a playlist link. Choose default Video &amp; Audio quality from top dropdowns, switch any item between Video/Audio, and download (max 2 at a time).</string>
+    <string name="guide_step_3_title">Torrents &amp; Magnet Links</string>
+    <string name="guide_step_3_body">Paste a magnet link or open a .torrent file directly. Downloads auto-resume after restart and stop seeding at 100%.</string>
+    <string name="guide_step_4_title">Play, Move, Copy &amp; Share</string>
+    <string name="guide_step_4_body">Tap any finished audio or video to play inside the app. Use ⋮ on single files to Move, Copy, or Share.</string>
+    <string name="guide_step_5_title">Themes, Sort &amp; Updates</string>
+    <string name="guide_step_5_body">Switch between 5 color themes in Settings, use Filter/Sort icons in the top bar, and tap Check for updates anytime.</string>
 </resources>
-
-
-
-
-
-
-

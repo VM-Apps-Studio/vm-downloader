@@ -2,8 +2,6 @@
 <resources>
     <string name="app_name">वीएम डाउनलोडर</string>
     <string name="tab_downloads">डाउनलोड्स</string>
-    <string name="tab_discover">खोज</string>
-    <string name="tab_browser">ब्राउज़र</string>
     <string name="tab_settings">सेटिंग्स</string>
     <string name="hint_paste_link">वीडियो, फाइल, क्लाउड या मैग्नेट लिंक पेस्ट करें</string>
     <string name="btn_download">डाउनलोड</string>
@@ -13,39 +11,23 @@
     <string name="filter_done">पूरे</string>
     <string name="filter_errors">समस्या</string>
     <string name="empty_downloads">अभी कोई डाउनलोड नहीं है। शुरू करने के लिए कोई भी लिंक पेस्ट या शेयर करें।</string>
-    <string name="discover_search_hint">खोजें या RSS फीड लिंक पेस्ट करें</string>
-    <string name="discover_open_rss">फीड / लिंक जोड़ें</string>
-    <string name="discover_tip">सीधे डाउनलोड्स में जोड़ने के लिए RSS/Atom फीड या मैग्नेट लिंक पेस्ट करें।</string>
-    <string name="browser_url_hint">खोजें या वेबसाइट लिंक लिखें</string>
-    <string name="browser_found_files">मिली फाइलें</string>
-    <string name="browser_private_badge">प्राइवेट</string>
-    <string name="browser_adblock_badge">ऐड-ब्लॉक</string>
     <string name="setting_wifi_only">केवल Wi-Fi पर</string>
     <string name="setting_charging_only">केवल चार्जिंग के समय</string>
     <string name="setting_boot_resume">रीस्टार्ट के बाद जारी रखें</string>
     <string name="setting_sort_by_type">फाइल टाइप से फोल्डर बनाएँ</string>
     <string name="setting_boost_mode">बूस्ट मोड (Wi-Fi + मोबाइल डेटा)</string>
-    <string name="setting_browser_adblock">ब्राउज़र ऐड-ब्लॉक</string>
-    <string name="setting_browser_private">प्राइवेट ब्राउज़िंग मोड</string>
-    <string name="setting_dark_theme">डार्क थीम</string>
     <string name="setting_backup_export">बैकअप JSON बनाएँ</string>
     <string name="setting_engine_title">पावर इंजन स्थिति</string>
-    <string name="stats_title">डाउनलोड सारांश</string>
-    <string name="quick_share_title">त्वरित डाउनलोड</string>
-    <string name="quick_share_start">बैकग्राउंड में शुरू करें</string>
     <string name="setting_updates_title">ऐप अपडेट</string>
     <string name="setting_check_updates">अपडेट जाँचें</string>
     <string name="update_dialog_title">नया अपडेट उपलब्ध</string>
     <string name="update_dialog_confirm">डाउनलोड और इंस्टॉल</string>
     <string name="update_dialog_later">बाद में</string>
-    <string name="status_fetching_formats">क्वालिटी जानकारी ला रहे हैं...</string>
     <string name="picker_video_section">वीडियो क्वालिटी</string>
     <string name="picker_audio_section">केवल ऑडियो</string>
     <string name="setting_update_ytdlp">वीडियो इंजन अपडेट करें (yt-dlp)</string>
     <string name="action_clear">साफ़ करें</string>
     <string name="action_paste">पेस्ट</string>
-    <string name="btn_fetch_formats">वीडियो व ऑडियो विकल्प देखें</string>
-    <string name="btn_add_magnet">मैग्नेट लिंक जोड़ें</string>
     <string name="guide_video_title">वीडियो डाउनलोड</string>
     <string name="guide_video_sub">YouTube, Instagram, Facebook, X, TikTok, Reddit, Vimeo</string>
     <string name="guide_audio_title">ऑडियो डाउनलोड</string>
@@ -71,7 +53,6 @@
     <string name="playlist_loading_title">प्लेलिस्ट लोड हो रही है...</string>
     <string name="playlist_loading_sub">YouTube प्लेलिस्ट के वीडियो पढ़े जा रहे हैं</string>
     <string name="playlist_queue_limit_note">एक साथ अधिकतम 2 डाउनलोड चलेंगे</string>
-    <string name="playlist_quality_label">चुने गए वीडियो की क्वालिटी</string>
     <string name="playlist_select_all">सभी चुनें</string>
     <string name="playlist_download_selected">डाउनलोड (%1$d)</string>
     <string name="action_pause_all">सभी अधूरे डाउनलोड रोकें</string>
@@ -91,13 +72,22 @@
     <string name="action_copy_to_folder">फ़ोल्डर में कॉपी करें</string>
     <string name="action_share">शेयर करें</string>
     <string name="hint_paste_link_short">लिंक या मैग्नेट पेस्ट करें</string>
-    <string name="playlist_video_preset_label">वीडियो क्वालिटी (उपलब्ध न होने पर ऑटो-फ़ॉलबैक)</string>
     <string name="playlist_custom_quality">अलग से असली क्वालिटी चुनें</string>
+    <string name="action_cancel">रद्द करें</string>
+    <string name="action_delete">हटाएँ</string>
+    <string name="action_close">बंद करें</string>
+    <string name="delete_confirm_title">डाउनलोड हटाएँ?</string>
+    <string name="delete_confirm_msg">क्या आप "%1$s" को लिस्ट से हटाना चाहते हैं?</string>
+    <string name="setting_user_guide">उपयोग गाइड</string>
+    <string name="guide_dialog_title">आसान उपयोग गाइड</string>
+    <string name="guide_step_1_title">एकल वीडियो या ऑडियो डाउनलोड</string>
+    <string name="guide_step_1_body">कोई भी लिंक (YouTube, Instagram, Facebook, X) कॉपी करें या + दबाकर पेस्ट करें। अपनी पसंद की MP4 या MP3/M4A/Opus क्वालिटी चुनें।</string>
+    <string name="guide_step_2_title">मिक्स्ड YouTube प्लेलिस्ट</string>
+    <string name="guide_step_2_body">प्लेलिस्ट लिंक पेस्ट करें। ऊपर के ड्रॉपडाउन से वीडियो और ऑडियो क्वालिटी चुनें, किसी भी आइटम को Video/Audio में बदलें (एक साथ अधिकतम 2 डाउनलोड चलेंगे)।</string>
+    <string name="guide_step_3_title">टोरेंट और मैग्नेट लिंक</string>
+    <string name="guide_step_3_body">मैग्नेट लिंक पेस्ट करें या .torrent फ़ाइल सीधे खोलें। रीस्टार्ट के बाद डाउनलोड अपने आप जारी रहते हैं और 100% पर सीडिंग बंद हो जाती है।</string>
+    <string name="guide_step_4_title">चलाना, मूव, कॉपी और शेयर</string>
+    <string name="guide_step_4_body">पूरी हुई ऑडियो या वीडियो फ़ाइल पर टैप करके ऐप के अंदर ही चलाएँ। सिंगल फ़ाइल के ⋮ मेनू से Move, Copy या Share करें।</string>
+    <string name="guide_step_5_title">थीम, सॉर्ट और अपडेट</string>
+    <string name="guide_step_5_body">Settings में 5 थीम रंगों में से चुनें, ऊपर के बार से Filter/Sort करें, और कभी भी Check for updates से नया वर्ज़न पाएँ।</string>
 </resources>
-
-
-
-
-
-
-

@@ -154,6 +154,7 @@ fun DownloadsScreen(
     var quickModeAudio by remember(quickSheetUrl) { mutableStateOf(false) }
     var categoryTab by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Torrent
     var playingItem by remember { mutableStateOf<TransferItem?>(null) }
+    var pendingDeleteItem by remember { mutableStateOf<TransferItem?>(null) }
 
     val countAll = allTransfers.size
     val countActive = allTransfers.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
@@ -475,7 +476,8 @@ fun DownloadsScreen(
                             onShare = { onShareFile(item) },
                             onPause = { onPause(item.id) },
                             onResume = { onResume(item.id) },
-                            onRemove = { onRemove(item.id) }
+                            onRemove = { pendingDeleteItem = item },
+                            modifier = Modifier.animateItem()
                         )
                     }
                     item { Spacer(modifier = Modifier.height(72.dp)) }
@@ -679,6 +681,40 @@ fun DownloadsScreen(
     }
 
     // Built-in Lightweight Media3 Audio / Video Player
+    pendingDeleteItem?.let { itemToDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(stringResource(R.string.delete_confirm_title), fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    text = stringResource(R.string.delete_confirm_msg, itemToDelete.fileName),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val id = itemToDelete.id
+                    pendingDeleteItem = null
+                    onRemove(id)
+                }) {
+                    Text(
+                        stringResource(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        )
+    }
+
     val currentPlaying = playingItem
     if (currentPlaying != null) {
         MediaPlayerDialog(
@@ -1076,7 +1112,8 @@ private fun TransferCard(
     onShare: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val isSingleFile = remember(item.savePath, item.state) {
@@ -1111,7 +1148,7 @@ private fun TransferCard(
     }
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(enabled = item.state == DownloadState.FINISHED && item.savePath.isNotBlank()) { onOpen() },
         shape = RoundedCornerShape(14.dp),
