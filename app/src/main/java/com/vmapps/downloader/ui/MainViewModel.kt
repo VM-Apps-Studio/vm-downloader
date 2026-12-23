@@ -76,9 +76,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isMobileData = MutableStateFlow(false)
     val isMobileData: StateFlow<Boolean> = _isMobileData
 
-    val allTransfers: StateFlow<List<TransferItem>> = dao.observeAll()
-        .map { list -> list.map { it.toDomain() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _updateStatus = MutableStateFlow("v${BuildConfig.VERSION_NAME} (installed)")
     private val _ytDlpStatus = MutableStateFlow("yt-dlp: ready (tap to update)")
@@ -100,7 +97,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppSettings()
     )
 
-    private val allTransfers = engine.observeTransfers()
+    val allTransfers = engine.observeTransfers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val stats: StateFlow<DownloadStats> = allTransfers
@@ -177,8 +174,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = text.trim()
         if (trimmed.isBlank()) return null
         if (trimmed.startsWith("magnet:?", ignoreCase = true)) {
-            return trimmed.substringBefore(' ').substringBefore('
-')
+            return trimmed.substringBefore(' ').substringBefore('\n')
         }
         val match = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(trimmed)
         return match?.value?.trimEnd('.', ',', ')', ']')
