@@ -160,6 +160,10 @@ fun DownloadsScreen(
     var categoryTab by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Torrent
     var playingItem by remember { mutableStateOf<TransferItem?>(null) }
     var pendingDeleteItem by remember { mutableStateOf<TransferItem?>(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var rangeAnchorId by remember { mutableStateOf<String?>(null) }
+    var showMultiDeleteConfirm by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
 
     val countAll = allTransfers.size
     val countActive = allTransfers.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
