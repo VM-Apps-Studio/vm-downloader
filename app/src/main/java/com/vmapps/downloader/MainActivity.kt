@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
         val shared = when (intent.action) {
             ACTION_SHARED_LINK -> intent.getStringExtra(EXTRA_SHARED_URL)
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.data?.toString()
             else -> null
         }
         if (!shared.isNullOrBlank()) {

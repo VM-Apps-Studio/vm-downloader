@@ -43,14 +43,17 @@ object RustCoreBridge {
     }
 
     fun parseMagnetDisplayName(magnetUrl: String): String {
-        if (isNativeLoaded) {
-            runCatching { return nativeParseMagnetName(magnetUrl) }
+        val raw = if (isNativeLoaded) {
+            runCatching { nativeParseMagnetName(magnetUrl) }.getOrDefault("")
+        } else {
+            ""
+        }.ifBlank {
+            magnetUrl
+                .substringAfter("dn=", "torrent-download")
+                .substringBefore('&')
         }
-        return magnetUrl
-            .substringAfter("dn=", "torrent-download")
-            .substringBefore('&')
-            .replace('+', ' ')
-            .ifBlank { "torrent-download" }
+        val decoded = runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw.replace('+', ' '))
+        return decoded.trim().ifBlank { "torrent-download" }
     }
 
     fun isAdBlocked(url: String): Boolean {

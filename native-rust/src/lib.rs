@@ -1,7 +1,7 @@
 use jni::objects::{JClass, JString};
 use jni::sys::{jboolean, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
-use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, ManagedTorrent, Session, SessionOptions, TorrentStatsState};
+use librqbit::{AddTorrent, AddTorrentOptions, AddTorrentResponse, DhtSessionConfig, ManagedTorrent, Session, SessionOptions, TorrentStatsState};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::Serialize;
@@ -78,6 +78,11 @@ fn get_or_init_session(output_dir: &str) -> Result<Arc<Session>, String> {
         .block_on(async {
             let mut opts = SessionOptions::default();
             opts.fastresume = true;
+            opts.dht = Some(DhtSessionConfig {
+                bootstrap_addrs: None,
+                port: None,
+                persistence: None,
+            });
             Session::new_with_opts(dir_path, opts).await
         })
         .map_err(|e| format!("Session init failed: {e}"))?;
