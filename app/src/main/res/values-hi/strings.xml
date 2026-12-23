@@ -98,4 +98,9 @@
     <string name="browser_found_files">मिली फाइलें</string>
     <string name="browser_private_badge">प्राइवेट</string>
     <string name="browser_adblock_badge">ऐड-ब्लॉक</string>
+    <string name="selection_count">%1$d चयनित</string>
+    <string name="selection_delete_title">%1$d आइटम हटाएँ?</string>
+    <string name="selection_delete_msg">क्या आप चुने गए %1$d डाउनलोड लिस्ट से हटाना चाहते हैं?</string>
+    <string name="selection_select_all">सभी चुनें</string>
+    <string name="selection_clear">चयन हटाएँ</string>
 </resources>

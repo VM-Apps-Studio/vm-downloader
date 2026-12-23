@@ -98,4 +98,9 @@
     <string name="browser_found_files">Found files</string>
     <string name="browser_private_badge">Private</string>
     <string name="browser_adblock_badge">Ad-Block</string>
+    <string name="selection_count">%1$d selected</string>
+    <string name="selection_delete_title">Delete %1$d items?</string>
+    <string name="selection_delete_msg">This will remove %1$d selected downloads from the list.</string>
+    <string name="selection_select_all">Select all</string>
+    <string name="selection_clear">Clear selection</string>
 </resources>
