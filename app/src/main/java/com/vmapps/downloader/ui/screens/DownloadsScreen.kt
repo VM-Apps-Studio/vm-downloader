@@ -1,5 +1,6 @@
 package com.vmapps.downloader.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,11 +20,16 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInNew
@@ -32,21 +38,25 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +71,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.vmapps.downloader.R
 import com.vmapps.downloader.data.model.DownloadState
 import com.vmapps.downloader.data.model.DownloadType
@@ -72,222 +84,225 @@ import com.vmapps.downloader.engine.DirectMediaStreamFetcher
 import com.vmapps.downloader.engine.MediaFormatOption
 import com.vmapps.downloader.engine.MediaProbeResult
 import com.vmapps.downloader.ui.formatBytes
+import java.net.URI
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen(
     transfers: List<TransferItem>,
+    allTransfers: List<TransferItem>,
     selectedFilter: TransferFilter,
     inputError: String?,
     isAnalyzing: Boolean,
+    copiedLink: String?,
+    quickSheetUrl: String?,
     mediaProbe: MediaProbeResult?,
     directFileProbe: DirectFileProbe?,
+    sortByType: Boolean,
+    isMobileData: Boolean,
     onSelectFilter: (TransferFilter) -> Unit,
+    onAcceptCopiedLink: () -> Unit,
+    onDismissCopiedLink: () -> Unit,
     onAnalyzeLink: (String) -> Unit,
-    onPickMediaFormat: (MediaProbeResult, MediaFormatOption) -> Unit,
-    onDismissMediaProbe: () -> Unit,
+    onDismissQuickSheet: () -> Unit,
+    onPickMediaFormat: (MediaProbeResult, MediaFormatOption, String?) -> Unit,
     onConfirmDirectFile: (DirectFileProbe) -> Unit,
     onDismissDirectProbe: () -> Unit,
     onOpenFile: (TransferItem) -> Unit,
-    onOpenMagnet: (String) -> Unit,
     onPause: (String) -> Unit,
     onResume: (String) -> Unit,
     onRemove: (String) -> Unit
 ) {
-    var linkInput by remember { mutableStateOf("") }
-    val clipboard = LocalClipboardManager.current
+    var showAddDialog by remember { mutableStateOf(false) }
+    var showFullOptions by remember(quickSheetUrl) { mutableStateOf(false) }
+    var quickModeAudio by remember(quickSheetUrl) { mutableStateOf(false) }
 
-    val detectedType = remember(linkInput) {
-        if (linkInput.isBlank()) null else SmartLinkDetector.detect(linkInput.trim())
-    }
-    val detectedLabel = remember(linkInput) {
-        val trimmed = linkInput.trim()
-        when {
-            trimmed.isBlank() -> null
-            detectedType == DownloadType.TORRENT_MAGNET -> "Torrent / Magnet"
-            detectedType == DownloadType.VIDEO -> "${SmartLinkDetector.siteLabel(trimmed).ifBlank { "Video" }} · Video / Audio"
-            detectedType == DownloadType.AUDIO -> "Direct Audio"
-            detectedType == DownloadType.CLOUD_LINK -> "Cloud File"
-            else -> "Direct File"
+    val countAll = allTransfers.size
+    val countActive = allTransfers.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
+    val countPaused = allTransfers.count { it.state == DownloadState.PAUSED }
+    val countDone = allTransfers.count { it.state == DownloadState.FINISHED }
+    val countError = allTransfers.count { it.state == DownloadState.ERROR || it.state == DownloadState.NEEDS_LINK }
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.action_add_link))
+            }
         }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        // Top Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
+            // Top Header
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
-            if (transfers.isNotEmpty()) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = "${transfers.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+
+            // Auto Clipboard Detection Banner
+            if (!copiedLink.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                val shortHost = remember(copiedLink) {
+                    if (copiedLink.startsWith("magnet:", ignoreCase = true)) {
+                        "Magnet / Torrent"
+                    } else {
+                        runCatching { URI(copiedLink).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { copiedLink.take(40) }
+                    }
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Smart Link Composer Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-        ) {
-            Column(modifier = Modifier.padding(12.dp)) {
-                OutlinedTextField(
-                    value = linkInput,
-                    onValueChange = { linkInput = it },
+                Card(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.hint_paste_link)) },
-                    isError = inputError != null,
-                    trailingIcon = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (linkInput.isNotEmpty()) {
-                                IconButton(onClick = { linkInput = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_clear))
-                                }
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = stringResource(R.string.banner_copied_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = shortHost,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = onAcceptCopiedLink,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.btn_download))
                             }
-                            IconButton(onClick = {
-                                val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                if (clip.isNotBlank()) linkInput = clip
-                            }) {
-                                Icon(Icons.Default.ContentPaste, contentDescription = stringResource(R.string.action_paste))
+                            OutlinedButton(
+                                onClick = onDismissCopiedLink,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(stringResource(R.string.btn_not_now))
                             }
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Filter Pills with Live Counts
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val chips = listOf(
+                    Triple(TransferFilter.ALL, R.string.filter_all, countAll),
+                    Triple(TransferFilter.ACTIVE, R.string.filter_active, countActive),
+                    Triple(TransferFilter.PAUSED, R.string.filter_paused, countPaused),
+                    Triple(TransferFilter.FINISHED, R.string.filter_done, countDone),
+                    Triple(TransferFilter.ERRORS, R.string.filter_errors, countError)
                 )
-
-                if (detectedLabel != null && inputError == null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    AssistChip(
-                        onClick = {},
-                        leadingIcon = {
-                            Icon(
-                                imageVector = when (detectedType) {
-                                    DownloadType.VIDEO -> Icons.Default.VideoFile
-                                    DownloadType.AUDIO -> Icons.Default.AudioFile
-                                    DownloadType.TORRENT_MAGNET -> Icons.Default.Link
-                                    else -> Icons.Default.InsertDriveFile
-                                },
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        },
-                        label = { Text(detectedLabel, style = MaterialTheme.typography.labelMedium) }
+                items(chips) { (filter, labelRes, count) ->
+                    FilterChip(
+                        selected = selectedFilter == filter,
+                        onClick = { onSelectFilter(filter) },
+                        label = { Text("${stringResource(labelRes)}  $count") }
                     )
                 }
+            }
 
-                if (inputError != null) {
-                    Text(
-                        text = inputError,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
+            Spacer(modifier = Modifier.height(12.dp))
 
-                Spacer(modifier = Modifier.height(8.dp))
-                val ctaLabel = when {
-                    isAnalyzing -> stringResource(R.string.status_fetching_formats)
-                    detectedType == DownloadType.TORRENT_MAGNET -> stringResource(R.string.btn_add_magnet)
-                    detectedType == DownloadType.VIDEO -> stringResource(R.string.btn_fetch_formats)
-                    else -> stringResource(R.string.btn_download)
-                }
-                Button(
-                    onClick = { onAnalyzeLink(linkInput) },
-                    enabled = !isAnalyzing && linkInput.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth()
+            if (transfers.isEmpty()) {
+                EmptyDownloaderGuide(
+                    onAddTap = { showAddDialog = true },
+                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
+                )
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    if (isAnalyzing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    } else {
-                        Icon(
-                            imageVector = if (detectedType == DownloadType.TORRENT_MAGNET) Icons.Default.Link else Icons.Default.Download,
-                            contentDescription = null
+                    items(transfers, key = { it.id }) { item ->
+                        TransferCard(
+                            item = item,
+                            onOpen = { onOpenFile(item) },
+                            onPause = { onPause(item.id) },
+                            onResume = { onResume(item.id) },
+                            onRemove = { onRemove(item.id) }
                         )
                     }
-                    Text(text = ctaLabel, modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        // Filter Row
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val chips = listOf(
-                TransferFilter.ALL to R.string.filter_all,
-                TransferFilter.ACTIVE to R.string.filter_active,
-                TransferFilter.PAUSED to R.string.filter_paused,
-                TransferFilter.FINISHED to R.string.filter_done,
-                TransferFilter.ERRORS to R.string.filter_errors
-            )
-            items(chips) { (filter, labelRes) ->
-                FilterChip(
-                    selected = selectedFilter == filter,
-                    onClick = { onSelectFilter(filter) },
-                    label = { Text(stringResource(labelRes)) }
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (transfers.isEmpty()) {
-            EmptyDownloaderGuide(modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(transfers, key = { it.id }) { item ->
-                    TransferCard(
-                        item = item,
-                        onOpen = { onOpenFile(item) },
-                        onOpenMagnet = { onOpenMagnet(item.url) },
-                        onPause = { onPause(item.id) },
-                        onResume = { onResume(item.id) },
-                        onRemove = { onRemove(item.id) }
-                    )
+                    item { Spacer(modifier = Modifier.height(72.dp)) }
                 }
             }
         }
     }
 
-    // Enhanced Video & Audio Format Picker Dialog with Tabs, Duration & FAST/HD Badges
-    if (mediaProbe != null) {
-        val videoFormats = mediaProbe.formats.filter { !it.isAudioOnly }
-        val audioFormats = mediaProbe.formats.filter { it.isAudioOnly }
-        var pickerTab by remember(mediaProbe.url) { mutableIntStateOf(if (videoFormats.isNotEmpty()) 0 else 1) }
+    // Manual Add Link Dialog (triggered by '+' FAB)
+    if (showAddDialog) {
+        AddLinkDialog(
+            inputError = inputError,
+            onDismiss = { showAddDialog = false },
+            onSubmit = { url ->
+                showAddDialog = false
+                onAnalyzeLink(url)
+            }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = onDismissMediaProbe,
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // Step 2: Instant Quick Sheet ("Reading the video..." -> Video/Audio toggle -> More options | Download)
+    if (quickSheetUrl != null && !showFullOptions) {
+        val site = SmartLinkDetector.siteLabel(quickSheetUrl).ifBlank { "Video" }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = onDismissQuickSheet,
+            sheetState = sheetState
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = mediaProbe.title,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        text = site,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
+                    )
+                    IconButton(onClick = onDismissQuickSheet) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+
+                if (isAnalyzing) {
+                    Text(
+                        text = stringResource(R.string.status_reading_video),
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                } else if (inputError != null) {
+                    Text(
+                        text = inputError,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else if (mediaProbe != null) {
+                    Text(
+                        text = mediaProbe.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val meta = buildString {
                         if (mediaProbe.uploader.isNotBlank()) append(mediaProbe.uploader)
@@ -297,60 +312,92 @@ fun DownloadsScreen(
                         }
                     }
                     if (meta.isNotBlank()) {
-                        Text(
-                            text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Text(text = meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            },
-            text = {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+
+                // Quick Video / Audio toggle
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = !quickModeAudio,
+                        onClick = { quickModeAudio = false },
+                        leadingIcon = { Icon(Icons.Default.VideoFile, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.picker_video_section)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = quickModeAudio,
+                        onClick = { quickModeAudio = true },
+                        leadingIcon = { Icon(Icons.Default.AudioFile, null, modifier = Modifier.size(16.dp)) },
+                        label = { Text(stringResource(R.string.picker_audio_section)) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                val bestFormat = mediaProbe?.formats?.firstOrNull { it.isAudioOnly == quickModeAudio }
+                val saveFolder = if (sortByType) {
+                    if (quickModeAudio) "Download/VMDownloader/Audio" else "Download/VMDownloader/Videos"
+                } else "Download/VMDownloader"
+
+                if (bestFormat != null) {
+                    val sz = bestFormat.approximateSizeBytes?.takeIf { it > 0L }?.let { " · ${formatBytes(it)}" }.orEmpty()
+                    Text(
+                        text = "${bestFormat.label}$sz",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Text(
+                    text = "${stringResource(R.string.label_saves_to)} $saveFolder",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { showFullOptions = true },
+                        enabled = mediaProbe != null,
+                        modifier = Modifier.weight(1f)
                     ) {
-                        FilterChip(
-                            selected = pickerTab == 0,
-                            onClick = { pickerTab = 0 },
-                            leadingIcon = { Icon(Icons.Default.VideoFile, null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("${stringResource(R.string.picker_video_section)} (${videoFormats.size})") }
-                        )
-                        FilterChip(
-                            selected = pickerTab == 1,
-                            onClick = { pickerTab = 1 },
-                            leadingIcon = { Icon(Icons.Default.AudioFile, null, modifier = Modifier.size(16.dp)) },
-                            label = { Text("${stringResource(R.string.picker_audio_section)} (${audioFormats.size})") }
-                        )
+                        Text(stringResource(R.string.btn_more_options))
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    HorizontalDivider()
-                    val visible = if (pickerTab == 0) videoFormats else audioFormats
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        items(visible, key = { it.formatId }) { option ->
-                            FormatPickerRow(option = option) {
-                                linkInput = ""
-                                onPickMediaFormat(mediaProbe, option)
+                    Button(
+                        onClick = {
+                            if (mediaProbe != null && bestFormat != null) {
+                                onPickMediaFormat(mediaProbe, bestFormat, null)
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        }
+                        },
+                        enabled = mediaProbe != null && bestFormat != null,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(stringResource(R.string.btn_download))
                     }
                 }
+            }
+        }
+    }
+
+    // Step 3: Full Download Options Screen (Quality Cards, Rename, Save Path, Mobile Data Warning)
+    if (showFullOptions && mediaProbe != null) {
+        FullDownloadOptionsDialog(
+            probe = mediaProbe,
+            sortByType = sortByType,
+            isMobileData = isMobileData,
+            initialAudio = quickModeAudio,
+            onBack = { showFullOptions = false },
+            onDismiss = {
+                showFullOptions = false
+                onDismissQuickSheet()
             },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = onDismissMediaProbe) {
-                    Text(stringResource(R.string.update_dialog_later))
-                }
+            onDownload = { opt, customName ->
+                showFullOptions = false
+                onPickMediaFormat(mediaProbe, opt, customName)
             }
         )
     }
 
-    // Direct File Probe Confirmation Dialog
+    // Direct File Probe Dialog
     if (directFileProbe != null) {
         AlertDialog(
             onDismissRequest = onDismissDirectProbe,
@@ -358,11 +405,7 @@ fun DownloadsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = if (directFileProbe.contentLength > 0L) {
-                            "Size: ${formatBytes(directFileProbe.contentLength)}"
-                        } else {
-                            "Size: Unknown"
-                        },
+                        text = if (directFileProbe.contentLength > 0L) "Size: ${formatBytes(directFileProbe.contentLength)}" else "Size: Unknown",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
@@ -373,16 +416,13 @@ fun DownloadsScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    linkInput = ""
-                    onConfirmDirectFile(directFileProbe)
-                }) {
+                Button(onClick = { onConfirmDirectFile(directFileProbe) }) {
                     Text(stringResource(R.string.btn_download))
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissDirectProbe) {
-                    Text(stringResource(R.string.update_dialog_later))
+                    Text(stringResource(R.string.btn_not_now))
                 }
             }
         )
@@ -390,28 +430,307 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun EmptyDownloaderGuide(modifier: Modifier = Modifier) {
+private fun FullDownloadOptionsDialog(
+    probe: MediaProbeResult,
+    sortByType: Boolean,
+    isMobileData: Boolean,
+    initialAudio: Boolean,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+    onDownload: (MediaFormatOption, String?) -> Unit
+) {
+    val videoFormats = probe.formats.filter { !it.isAudioOnly }
+    val audioFormats = probe.formats.filter { it.isAudioOnly }
+    var tab by remember { mutableIntStateOf(if (initialAudio && audioFormats.isNotEmpty()) 1 else 0) }
+    val list = if (tab == 0) videoFormats else audioFormats
+    var selectedId by remember(tab) { mutableStateOf(list.firstOrNull()?.formatId.orEmpty()) }
+    val selectedOption = list.firstOrNull { it.formatId == selectedId } ?: list.firstOrNull()
+    var editableName by remember(probe.url) { mutableStateOf(probe.title.replace(Regex("[\\/:*?\"<>|]"), "_").take(80)) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(
+                        text = stringResource(R.string.title_download_options),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = probe.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val meta = buildString {
+                                append(SmartLinkDetector.siteLabel(probe.url).ifBlank { "Media" })
+                                if (probe.durationSec > 0L) append(" · ${formatDuration(probe.durationSec)}")
+                            }
+                            Text(text = meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+
+                    // Video / Audio Segmented Chips
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            FilterChip(
+                                selected = tab == 0,
+                                onClick = { tab = 0 },
+                                leadingIcon = { Icon(Icons.Default.VideoFile, null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("${stringResource(R.string.picker_video_section)} (${videoFormats.size})") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = tab == 1,
+                                onClick = { tab = 1 },
+                                leadingIcon = { Icon(Icons.Default.AudioFile, null, modifier = Modifier.size(16.dp)) },
+                                label = { Text("${stringResource(R.string.picker_audio_section)} (${audioFormats.size})") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    // Quality Cards
+                    items(list, key = { it.formatId }) { opt ->
+                        val isSelected = selectedOption?.formatId == opt.formatId
+                        val isFast = DirectMediaStreamFetcher.isEligible(opt)
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedId = opt.formatId },
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Icon(
+                                        imageVector = if (opt.isAudioOnly) Icons.Default.AudioFile else Icons.Default.VideoFile,
+                                        contentDescription = null,
+                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column {
+                                        val sizeText = opt.approximateSizeBytes?.takeIf { it > 0L }?.let { " · ${formatBytes(it)}" }.orEmpty()
+                                        Text(
+                                            text = "${opt.label}$sizeText",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = if (isFast) stringResource(R.string.badge_fast_direct) else stringResource(R.string.badge_hd_merge),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (isFast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = if (isSelected) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
+                                    contentDescription = null,
+                                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    // Editable File Name
+                    item {
+                        Text(
+                            text = stringResource(R.string.label_file_name),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = editableName,
+                            onValueChange = { editableName = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false,
+                            maxLines = 3,
+                            suffix = { Text(".${selectedOption?.extension ?: "mp4"}") }
+                        )
+                    }
+
+                    // Save to Path Card
+                    item {
+                        val saveFolder = if (sortByType) {
+                            if (tab == 1) "Download/VMDownloader/Audio" else "Download/VMDownloader/Videos"
+                        } else "Download/VMDownloader"
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = stringResource(R.string.label_save_to),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = saveFolder,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (sortByType) {
+                                    Text(
+                                        text = stringResource(R.string.label_sorted_by_type),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Mobile Data Notice
+                    if (isMobileData) {
+                        item {
+                            val est = selectedOption?.approximateSizeBytes?.takeIf { it > 0L }?.let { formatBytes(it) } ?: ""
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = if (est.isNotBlank()) "You're on mobile data. This is $est." else "You're on mobile data.",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item { Spacer(modifier = Modifier.height(12.dp)) }
+                }
+
+                // Sticky Bottom Summary + Download CTA
+                HorizontalDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (selectedOption != null) {
+                        val sz = selectedOption.approximateSizeBytes?.takeIf { it > 0L }?.let { " · ${formatBytes(it)}" }.orEmpty()
+                        Text(
+                            text = "${selectedOption.label}$sz",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = { if (selectedOption != null) onDownload(selectedOption, editableName) },
+                        enabled = selectedOption != null,
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(stringResource(R.string.btn_download), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddLinkDialog(
+    inputError: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var text by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.action_add_link)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.hint_paste_link)) },
+                    trailingIcon = {
+                        IconButton(onClick = {
+                            val clip = clipboard.getText()?.text?.trim().orEmpty()
+                            if (clip.isNotBlank()) text = clip
+                        }) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = stringResource(R.string.action_paste))
+                        }
+                    }
+                )
+                if (inputError != null) {
+                    Text(text = inputError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSubmit(text) }, enabled = text.isNotBlank()) {
+                Text(stringResource(R.string.btn_download))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.btn_not_now))
+            }
+        }
+    )
+}
+
+@Composable
+private fun EmptyDownloaderGuide(onAddTap: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = stringResource(R.string.empty_downloads),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        GuideRow(
-            icon = Icons.Default.VideoFile,
-            title = stringResource(R.string.guide_video_title),
-            subtitle = stringResource(R.string.guide_video_sub)
-        )
-        GuideRow(
-            icon = Icons.Default.AudioFile,
-            title = stringResource(R.string.guide_audio_title),
-            subtitle = stringResource(R.string.guide_audio_sub)
-        )
-        GuideRow(
-            icon = Icons.Default.Link,
-            title = stringResource(R.string.guide_torrent_title),
-            subtitle = stringResource(R.string.guide_torrent_sub)
-        )
+        GuideRow(Icons.Default.VideoFile, stringResource(R.string.guide_video_title), stringResource(R.string.guide_video_sub), onAddTap)
+        GuideRow(Icons.Default.AudioFile, stringResource(R.string.guide_audio_title), stringResource(R.string.guide_audio_sub), onAddTap)
+        GuideRow(Icons.Default.Link, stringResource(R.string.guide_torrent_title), stringResource(R.string.guide_torrent_sub), onAddTap)
     }
 }
 
@@ -419,16 +738,14 @@ private fun EmptyDownloaderGuide(modifier: Modifier = Modifier) {
 private fun GuideRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
-    subtitle: String
+    subtitle: String,
+    onClick: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(36.dp)
@@ -448,52 +765,9 @@ private fun GuideRow(
 }
 
 @Composable
-private fun FormatPickerRow(option: MediaFormatOption, onClick: () -> Unit) {
-    val isFastDirect = DirectMediaStreamFetcher.isEligible(option)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-            Icon(
-                imageVector = if (option.isAudioOnly) Icons.Default.AudioFile else Icons.Default.VideoFile,
-                contentDescription = null,
-                tint = if (option.isAudioOnly) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-                Text(
-                    text = option.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = if (isFastDirect) stringResource(R.string.badge_fast_direct) else stringResource(R.string.badge_hd_merge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (isFastDirect) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        val sizeText = option.approximateSizeBytes?.takeIf { it > 0L }?.let { formatBytes(it) } ?: "Auto"
-        Text(
-            text = sizeText,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
 private fun TransferCard(
     item: TransferItem,
     onOpen: () -> Unit,
-    onOpenMagnet: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRemove: () -> Unit
@@ -506,10 +780,7 @@ private fun TransferCard(
     }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
@@ -534,7 +805,7 @@ private fun TransferCard(
                         text = item.fileName,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -546,37 +817,27 @@ private fun TransferCard(
                 }
                 when {
                     item.state == DownloadState.FINISHED && item.savePath.isNotBlank() -> {
-                        IconButton(onClick = onOpen) {
-                            Icon(Icons.Default.OpenInNew, contentDescription = "Open")
-                        }
+                        IconButton(onClick = onOpen) { Icon(Icons.Default.OpenInNew, contentDescription = "Open") }
                     }
                     item.state == DownloadState.DOWNLOADING || item.state == DownloadState.QUEUED -> {
-                        IconButton(onClick = onPause) {
-                            Icon(Icons.Default.Pause, contentDescription = "Pause")
-                        }
+                        IconButton(onClick = onPause) { Icon(Icons.Default.Pause, contentDescription = "Pause") }
                     }
                     item.state == DownloadState.ERROR -> {
-                        IconButton(onClick = onResume) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Retry")
-                        }
+                        IconButton(onClick = onResume) { Icon(Icons.Default.Refresh, contentDescription = "Retry") }
                     }
                     item.state != DownloadState.FINISHED -> {
-                        IconButton(onClick = onResume) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Resume")
-                        }
+                        IconButton(onClick = onResume) { Icon(Icons.Default.PlayArrow, contentDescription = "Resume") }
                     }
                 }
-                IconButton(onClick = onRemove) {
-                    Icon(Icons.Default.Delete, contentDescription = "Remove")
-                }
+                IconButton(onClick = onRemove) { Icon(Icons.Default.Delete, contentDescription = "Remove") }
             }
 
             if (item.totalBytes > 0L && item.state != DownloadState.FINISHED) {
                 Spacer(modifier = Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { item.progress },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
+            } else if (item.state == DownloadState.FINISHED) {
+                Spacer(modifier = Modifier.height(8.dp))
+                LinearProgressIndicator(progress = { 1f }, modifier = Modifier.fillMaxWidth())
             }
 
             if (item.speedBytesPerSec > 0L) {

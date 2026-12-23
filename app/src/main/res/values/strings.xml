@@ -54,7 +54,18 @@
     <string name="guide_torrent_sub">In-app native BitTorrent (arm64-v8a · librqbit)</string>
     <string name="badge_fast_direct">FAST · Direct stream</string>
     <string name="badge_hd_merge">HD · Engine merge / convert</string>
+    <string name="banner_copied_title">Download the copied link?</string>
+    <string name="btn_not_now">Not now</string>
+    <string name="btn_more_options">More options</string>
+    <string name="action_add_link">Add Link</string>
+    <string name="status_reading_video">Reading the video...</string>
+    <string name="label_saves_to">Saves to</string>
+    <string name="title_download_options">Download options</string>
+    <string name="label_file_name">File name</string>
+    <string name="label_save_to">Save to</string>
+    <string name="label_sorted_by_type">Sorted by type</string>
 </resources>
+
 
 
 

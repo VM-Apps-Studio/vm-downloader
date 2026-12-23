@@ -2,6 +2,8 @@ package com.vmapps.downloader.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -64,6 +66,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _directFileProbe = MutableStateFlow<DirectFileProbe?>(null)
     val directFileProbe: StateFlow<DirectFileProbe?> = _directFileProbe
 
+    private val _copiedLink = MutableStateFlow<String?>(null)
+    val copiedLink: StateFlow<String?> = _copiedLink
+    private var dismissedClipboardUrl: String? = null
+
+    private val _quickSheetUrl = MutableStateFlow<String?>(null)
+    val quickSheetUrl: StateFlow<String?> = _quickSheetUrl
+
+    private val _isMobileData = MutableStateFlow(false)
+    val isMobileData: StateFlow<Boolean> = _isMobileData
+
+    val allTransfers: StateFlow<List<TransferItem>> = dao.observeAll()
+        .map { list -> list.map { it.toDomain() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _updateStatus = MutableStateFlow("v${BuildConfig.VERSION_NAME} (installed)")
     private val _ytDlpStatus = MutableStateFlow("yt-dlp: ready (tap to update)")
     val ytDlpStatus: StateFlow<String> = _ytDlpStatus
@@ -115,6 +131,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun dismissMediaProbe() { _mediaProbe.value = null }
     fun dismissDirectFileProbe() { _directFileProbe.value = null }
 
+    fun refreshMobileDataState() {
+        val cm = app.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val net = cm?.activeNetwork
+        val caps = net?.let { cm.getNetworkCapabilities(it) }
+        _isMobileData.value = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
+    fun onClipboardTextDetected(rawText: String?) {
+        val extracted = extractFirstUrl(rawText.orEmpty()) ?: return
+        if (extracted == dismissedClipboardUrl) return
+        if (extracted == _quickSheetUrl.value) return
+        if (!SmartLinkDetector.isValidLink(extracted)) return
+        _copiedLink.value = extracted
+    }
+
+    fun dismissCopiedLink() {
+        dismissedClipboardUrl = _copiedLink.value
+        _copiedLink.value = null
+    }
+
+    fun acceptCopiedLink() {
+        val url = _copiedLink.value ?: return
+        dismissedClipboardUrl = url
+        _copiedLink.value = null
+        analyzeOrAddLink(url)
+    }
+
+    fun dismissQuickSheet() {
+        _quickSheetUrl.value = null
+        _mediaProbe.value = null
+        _inputError.value = null
+        _isAnalyzing.value = false
+    }
+
+    fun handleIncomingSharedText(rawText: String?) {
+        val url = extractFirstUrl(rawText.orEmpty()) ?: return
+        if (SmartLinkDetector.isValidLink(url)) {
+            analyzeOrAddLink(url)
+        }
+    }
+
+    private fun extractFirstUrl(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return null
+        if (trimmed.startsWith("magnet:?", ignoreCase = true)) {
+            return trimmed.substringBefore(' ').substringBefore('
+')
+        }
+        val match = Regex("https?://[^\\s]+", RegexOption.IGNORE_CASE).find(trimmed)
+        return match?.value?.trimEnd('.', ',', ')', ']')
+    }
+
     fun analyzeOrAddLink(rawUrl: String) {
         val cleanUrl = rawUrl.trim()
         if (!SmartLinkDetector.isValidLink(cleanUrl)) {
@@ -142,7 +211,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             DownloadType.VIDEO, DownloadType.CLOUD_LINK -> {
-                // First try real yt-dlp format extraction (works for YouTube, Instagram, X, TikTok, etc.)
+                refreshMobileDataState()
+                _quickSheetUrl.value = cleanUrl
+                _mediaProbe.value = null
+                _inputError.value = null
+                // Immediately show Quick Sheet ("Reading the video...") while extracting formats
                 viewModelScope.launch {
                     _isAnalyzing.value = true
                     val res = ytDlpExtractor.probeMedia(cleanUrl)
@@ -191,11 +264,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startMediaFormatDownload(probe: MediaProbeResult, option: MediaFormatOption) {
+    fun startMediaFormatDownload(probe: MediaProbeResult, option: MediaFormatOption, customTitle: String? = null) {
         _mediaProbe.value = null
+        _quickSheetUrl.value = null
+        val effectiveTitle = customTitle?.trim()?.takeIf { it.isNotBlank() } ?: probe.title
         val id = UUID.randomUUID().toString()
         val mediaType = if (option.isAudioOnly) DownloadType.AUDIO else DownloadType.VIDEO
-        val safeName = "${probe.title.replace(Regex("[\\/:*?\"<>|]"), "_").take(70)}.${option.extension}"
+        val safeName = "${effectiveTitle.replace(Regex("[\\/:*?\"<>|]"), "_").take(80)}.${option.extension}"
         val totalEstimate = option.approximateSizeBytes ?: -1L
 
         viewModelScope.launch {
@@ -216,7 +291,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val res = ytDlpExtractor.downloadWithFormat(
                 pageUrl = probe.url,
-                title = probe.title,
+                title = effectiveTitle,
                 option = option,
                 sortByType = settings.value.sortByType,
                 processId = id

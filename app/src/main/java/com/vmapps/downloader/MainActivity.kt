@@ -1,5 +1,8 @@
 package com.vmapps.downloader
 
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -37,18 +40,61 @@ import com.vmapps.downloader.ui.theme.VmDownloaderTheme
 import com.vmapps.downloader.update.AppUpdateChecker
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_SHARED_LINK = "com.vmapps.downloader.ACTION_SHARED_LINK"
+        const val EXTRA_SHARED_URL = "extra_shared_url"
+    }
+
     private val viewModel: MainViewModel by viewModels()
 
     override fun onResume() {
         super.onResume()
         AppUpdateChecker.resumePendingInstallIfReady(this)
+        viewModel.refreshMobileDataState()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            inspectClipboard()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val shared = when (intent.action) {
+            ACTION_SHARED_LINK -> intent.getStringExtra(EXTRA_SHARED_URL)
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if (!shared.isNullOrBlank()) {
+            viewModel.handleIncomingSharedText(shared)
+        }
+    }
+
+    private fun inspectClipboard() {
+        runCatching {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            val clip = cm.primaryClip ?: return
+            if (clip.itemCount <= 0) return
+            val text = clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+            viewModel.onClipboardTextDetected(text)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         setContent {
             val settings by viewModel.settings.collectAsState()
             val transfers by viewModel.transfers.collectAsState()
+            val allTransfers by viewModel.allTransfers.collectAsState()
             val stats by viewModel.stats.collectAsState()
             val updateStatus by viewModel.updateStatus.collectAsState()
             val ytDlpStatus by viewModel.ytDlpStatus.collectAsState()
@@ -60,6 +106,9 @@ class MainActivity : ComponentActivity() {
             val isAnalyzing by viewModel.isAnalyzing.collectAsState()
             val mediaProbe by viewModel.mediaProbe.collectAsState()
             val directFileProbe by viewModel.directFileProbe.collectAsState()
+            val copiedLink by viewModel.copiedLink.collectAsState()
+            val quickSheetUrl by viewModel.quickSheetUrl.collectAsState()
+            val isMobileData by viewModel.isMobileData.collectAsState()
             var tab by rememberSaveable { mutableIntStateOf(0) }
 
             VmDownloaderTheme(darkTheme = settings.darkTheme) {
@@ -85,19 +134,27 @@ class MainActivity : ComponentActivity() {
                         when (tab) {
                             0 -> DownloadsScreen(
                                 transfers = transfers,
+                                allTransfers = allTransfers,
                                 selectedFilter = selectedFilter,
                                 inputError = inputError,
                                 isAnalyzing = isAnalyzing,
+                                copiedLink = copiedLink,
+                                quickSheetUrl = quickSheetUrl,
                                 mediaProbe = mediaProbe,
                                 directFileProbe = directFileProbe,
+                                sortByType = settings.sortByType,
+                                isMobileData = isMobileData,
                                 onSelectFilter = viewModel::selectFilter,
+                                onAcceptCopiedLink = viewModel::acceptCopiedLink,
+                                onDismissCopiedLink = viewModel::dismissCopiedLink,
                                 onAnalyzeLink = viewModel::analyzeOrAddLink,
-                                onPickMediaFormat = viewModel::startMediaFormatDownload,
-                                onDismissMediaProbe = viewModel::dismissMediaProbe,
+                                onDismissQuickSheet = viewModel::dismissQuickSheet,
+                                onPickMediaFormat = { probe, opt, customName ->
+                                    viewModel.startMediaFormatDownload(probe, opt, customName)
+                                },
                                 onConfirmDirectFile = { probe -> viewModel.startDirectDownload(probe.url, probe.fileName) },
                                 onDismissDirectProbe = viewModel::dismissDirectFileProbe,
                                 onOpenFile = viewModel::openDownloadedFile,
-                                onOpenMagnet = viewModel::openTorrentMagnet,
                                 onPause = viewModel::pause,
                                 onResume = viewModel::resume,
                                 onRemove = viewModel::remove
