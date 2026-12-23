@@ -25,6 +25,7 @@ class NativeTorrentManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeHandles = ConcurrentHashMap<String, Long>()
     private val pollJobs = ConcurrentHashMap<String, Job>()
+    private val pausedIds = ConcurrentHashMap.newKeySet<String>()
 
     private fun torrentOutputDir(): File {
         val publicDownloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -37,6 +38,7 @@ class NativeTorrentManager(
     }
 
     suspend fun enqueueMagnet(transferId: String, magnetUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        pausedIds.remove(transferId)
         val outDir = torrentOutputDir()
         val displayName = RustCoreBridge.parseMagnetDisplayName(magnetUrl)
         val baseItem = TransferItem(
@@ -88,15 +90,19 @@ class NativeTorrentManager(
                 val snap = RustCoreBridge.getTorrentStatus(handleId) ?: continue
                 if (!snap.found) break
 
-                val state = when (snap.state) {
-                    "FINISHED" -> DownloadState.FINISHED
-                    "PAUSED" -> DownloadState.PAUSED
-                    "ERROR" -> DownloadState.ERROR
+                // Prevent stale poll snapshots from overwriting an instant Pause tap
+                val isLocallyPaused = pausedIds.contains(transferId)
+                val state = when {
+                    snap.state == "FINISHED" -> DownloadState.FINISHED
+                    isLocallyPaused || snap.state == "PAUSED" -> DownloadState.PAUSED
+                    snap.state == "ERROR" -> DownloadState.ERROR
                     else -> DownloadState.DOWNLOADING
                 }
+                val speed = if (state == DownloadState.PAUSED) 0L else snap.speedBps
                 val hint = when {
                     snap.error.isNotBlank() -> snap.error
                     state == DownloadState.FINISHED -> "Saved in VMDownloader/Torrents"
+                    state == DownloadState.PAUSED -> "Paused"
                     snap.state == "INITIALIZING" -> "Finding peers..."
                     state == DownloadState.DOWNLOADING -> "Peers: ${snap.peers}"
                     else -> null
@@ -113,13 +119,14 @@ class NativeTorrentManager(
                             state = state,
                             downloadedBytes = snap.progressBytes,
                             totalBytes = snap.totalBytes,
-                            speedBytesPerSec = snap.speedBps,
+                            speedBytesPerSec = speed,
                             errorHint = hint,
                             updatedAt = System.currentTimeMillis()
                         )
                     )
                 )
                 if (state == DownloadState.FINISHED || state == DownloadState.ERROR) {
+                    pausedIds.remove(transferId)
                     break
                 }
             }
@@ -128,23 +135,61 @@ class NativeTorrentManager(
 
     fun isManaged(transferId: String): Boolean = activeHandles.containsKey(transferId)
 
-    fun pause(transferId: String) {
-        val hid = activeHandles[transferId] ?: return
-        RustCoreBridge.pauseTorrent(hid)
-    }
-
-    fun resume(transferId: String, magnetUrl: String) {
+    suspend fun pause(transferId: String) = withContext(Dispatchers.IO) {
+        pausedIds.add(transferId)
+        val now = System.currentTimeMillis()
+        // Immediately reflect PAUSED in Room DB so the UI button responds instantly
+        dao.getById(transferId)?.let { entity ->
+            dao.upsert(
+                entity.copy(
+                    state = DownloadState.PAUSED.name,
+                    speedBytesPerSec = 0L,
+                    errorHint = "Paused",
+                    updatedAt = now
+                )
+            )
+        }
         val hid = activeHandles[transferId]
         if (hid != null) {
-            RustCoreBridge.resumeTorrent(hid)
-        } else {
-            scope.launch { enqueueMagnet(transferId, magnetUrl) }
+            RustCoreBridge.pauseTorrent(hid)
         }
     }
 
-    fun remove(transferId: String, deleteFiles: Boolean = false) {
+    suspend fun resume(transferId: String, magnetUrl: String) = withContext(Dispatchers.IO) {
+        pausedIds.remove(transferId)
+        val now = System.currentTimeMillis()
+        // Immediately reflect DOWNLOADING in Room DB
+        val existing = dao.getById(transferId)
+        if (existing != null) {
+            dao.upsert(
+                existing.copy(
+                    state = DownloadState.DOWNLOADING.name,
+                    errorHint = "Resuming...",
+                    updatedAt = now
+                )
+            )
+        }
+        val hid = activeHandles[transferId]
+        if (hid != null) {
+            val ok = RustCoreBridge.resumeTorrent(hid)
+            if (!ok) {
+                enqueueMagnet(transferId, magnetUrl)
+            } else if (pollJobs[transferId]?.isActive != true) {
+                val outDir = existing?.savePath?.ifBlank { torrentOutputDir().absolutePath } ?: torrentOutputDir().absolutePath
+                val name = existing?.fileName ?: RustCoreBridge.parseMagnetDisplayName(magnetUrl)
+                startPolling(transferId, hid, magnetUrl, name, outDir)
+            }
+        } else {
+            enqueueMagnet(transferId, magnetUrl)
+        }
+    }
+
+    suspend fun remove(transferId: String, deleteFiles: Boolean = false) = withContext(Dispatchers.IO) {
+        pausedIds.remove(transferId)
         pollJobs.remove(transferId)?.cancel()
-        val hid = activeHandles.remove(transferId) ?: return
-        RustCoreBridge.removeTorrent(hid, deleteFiles)
+        val hid = activeHandles.remove(transferId)
+        if (hid != null) {
+            RustCoreBridge.removeTorrent(hid, deleteFiles)
+        }
     }
 }

@@ -64,7 +64,12 @@
     <string name="label_file_name">File name</string>
     <string name="label_save_to">Save to</string>
     <string name="label_sorted_by_type">Sorted by type</string>
+    <string name="cat_all">All</string>
+    <string name="cat_video">Video</string>
+    <string name="cat_audio">Audio</string>
+    <string name="cat_torrent">Torrent</string>
 </resources>
+
 
 
 

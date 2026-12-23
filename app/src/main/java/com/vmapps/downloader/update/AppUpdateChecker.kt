@@ -160,7 +160,6 @@ object AppUpdateChecker {
 
             // Reuse already downloaded & validated cached APK if present
             if (finalFile.exists() && isValidApk(context, finalFile, info.versionCode)) {
-                savePendingApk(context, finalFile, info.versionCode)
                 onProgress(100)
                 return@runCatching finalFile
             }
@@ -204,7 +203,6 @@ object AppUpdateChecker {
                 partFile.delete()
             }
 
-            savePendingApk(context, finalFile, info.versionCode)
             onProgress(100)
             finalFile
         }
@@ -249,6 +247,7 @@ object AppUpdateChecker {
             return
         }
 
+        clearPendingApk(context)
         launchInstaller(context, apkFile)
     }
 
@@ -257,6 +256,12 @@ object AppUpdateChecker {
         val path = prefs.getString(KEY_PENDING_APK_PATH, null) ?: return
         val expectedCode = prefs.getLong(KEY_PENDING_VERSION_CODE, -1L)
         val apkFile = File(path)
+
+        if (expectedCode <= BuildConfig.VERSION_CODE.toLong()) {
+            clearPendingApk(context)
+            runCatching { apkFile.delete() }
+            return
+        }
 
         if (!apkFile.exists() || !isValidApk(context, apkFile, expectedCode)) {
             clearPendingApk(context)

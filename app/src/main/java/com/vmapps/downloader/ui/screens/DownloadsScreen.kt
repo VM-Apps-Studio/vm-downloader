@@ -116,12 +116,25 @@ fun DownloadsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var showFullOptions by remember(quickSheetUrl) { mutableStateOf(false) }
     var quickModeAudio by remember(quickSheetUrl) { mutableStateOf(false) }
+    var categoryTab by remember { mutableIntStateOf(0) } // 0=All, 1=Video, 2=Audio, 3=Torrent
 
     val countAll = allTransfers.size
     val countActive = allTransfers.count { it.state == DownloadState.QUEUED || it.state == DownloadState.RESOLVING || it.state == DownloadState.DOWNLOADING }
     val countPaused = allTransfers.count { it.state == DownloadState.PAUSED }
     val countDone = allTransfers.count { it.state == DownloadState.FINISHED }
     val countError = allTransfers.count { it.state == DownloadState.ERROR || it.state == DownloadState.NEEDS_LINK }
+    val countVideo = allTransfers.count { it.type == DownloadType.VIDEO }
+    val countAudio = allTransfers.count { it.type == DownloadType.AUDIO }
+    val countTorrent = allTransfers.count { it.type == DownloadType.TORRENT_MAGNET }
+    val totalSpeed = allTransfers.sumOf { it.speedBytesPerSec }
+    val visibleTransfers = remember(transfers, categoryTab) {
+        when (categoryTab) {
+            1 -> transfers.filter { it.type == DownloadType.VIDEO }
+            2 -> transfers.filter { it.type == DownloadType.AUDIO }
+            3 -> transfers.filter { it.type == DownloadType.TORRENT_MAGNET }
+            else -> transfers
+        }
+    }
 
     Scaffold(
         floatingActionButton = {
@@ -194,7 +207,61 @@ fun DownloadsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            // Compact Live Summary Strip when downloads exist
+            if (allTransfers.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Active: $countActive · Done: $countDone",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (totalSpeed > 0L) "${formatBytes(totalSpeed)}/s" else "${allTransfers.size} items",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Category Tabs: All / Video / Audio / Torrent
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cats = listOf(
+                    Triple(0, R.string.cat_all, countAll),
+                    Triple(1, R.string.cat_video, countVideo),
+                    Triple(2, R.string.cat_audio, countAudio),
+                    Triple(3, R.string.cat_torrent, countTorrent)
+                )
+                items(cats) { (idx, labelRes, count) ->
+                    FilterChip(
+                        selected = categoryTab == idx,
+                        onClick = { categoryTab = idx },
+                        label = {
+                            Text(
+                                text = "${stringResource(labelRes)}  $count",
+                                fontWeight = if (categoryTab == idx) FontWeight.Bold else FontWeight.Normal
+                            )
+                        }
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
 
             // Filter Pills with Live Counts
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -216,7 +283,7 @@ fun DownloadsScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (transfers.isEmpty()) {
+            if (visibleTransfers.isEmpty()) {
                 EmptyDownloaderGuide(
                     onAddTap = { showAddDialog = true },
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp)
@@ -226,7 +293,7 @@ fun DownloadsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    items(transfers, key = { it.id }) { item ->
+                    items(visibleTransfers, key = { it.id }) { item ->
                         TransferCard(
                             item = item,
                             onOpen = { onOpenFile(item) },

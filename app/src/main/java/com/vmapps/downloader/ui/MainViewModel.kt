@@ -377,7 +377,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun pause(id: String) = viewModelScope.launch {
-        if (torrentManager.isManaged(id)) { torrentManager.pause(id); return@launch }
+        val entity = dao.getById(id)
+        if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
+            torrentManager.pause(id)
+            return@launch
+        }
         ytDlpExtractor.cancel(id)
         engine.pause(id)
     }
@@ -385,8 +389,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun resume(id: String) = viewModelScope.launch {
         prefs.setUserShutdown(false)
         DownloadForegroundService.start(app)
-        if (torrentManager.isManaged(id)) {
-            val url = dao.getById(id)?.url ?: return@launch
+        val entity = dao.getById(id)
+        if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
+            val url = entity?.url ?: return@launch
             torrentManager.resume(id, url)
             return@launch
         }
@@ -394,7 +399,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun remove(id: String) = viewModelScope.launch {
-        if (torrentManager.isManaged(id)) torrentManager.remove(id, deleteFiles = false)
+        val entity = dao.getById(id)
+        if (torrentManager.isManaged(id) || entity?.type == DownloadType.TORRENT_MAGNET.name) {
+            torrentManager.remove(id, deleteFiles = false)
+        }
         ytDlpExtractor.cancel(id)
         engine.remove(id, deleteFile = false)
     }

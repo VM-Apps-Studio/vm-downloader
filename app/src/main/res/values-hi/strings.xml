@@ -64,7 +64,12 @@
     <string name="label_file_name">फ़ाइल का नाम</string>
     <string name="label_save_to">सेव करने का स्थान</string>
     <string name="label_sorted_by_type">प्रकार के अनुसार व्यवस्थित</string>
+    <string name="cat_all">सभी</string>
+    <string name="cat_video">वीडियो</string>
+    <string name="cat_audio">ऑडियो</string>
+    <string name="cat_torrent">टोरेंट</string>
 </resources>
+
 
 
 
