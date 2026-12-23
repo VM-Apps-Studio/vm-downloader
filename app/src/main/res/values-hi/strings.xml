@@ -90,14 +90,6 @@
     <string name="guide_step_4_body">1. किसी भी पूरी हो चुकी ऑडियो या वीडियो फ़ाइल (या ▶ बटन) पर टैप करके ऐप के अंदर ही चलाएँ — इसमें -10s / +10s, सीक बार, फ़ुलस्क्रीन और बाहर के ऐप में खोलने का विकल्प है।\n2. सिंगल पूरी हुई फ़ाइल पर ⋮ मेनू दबाकर Move to folder, Copy to folder या Share करें।</string>
     <string name="guide_step_5_title">मल्टी-सेलेक्ट और रेंज डिलीट (बिना चेकबॉक्स)</string>
     <string name="guide_step_5_body">1. सिलेक्शन मोड शुरू करने के लिए किसी भी कार्ड पर थोड़ी देर दबाए रखें (long-press) — कोई चेकबॉक्स नहीं दिखेगा।\n2. उसके बाद सामान्य टैप से अलग-अलग आइटम चुन या हटा सकते हैं।\n3. लगातार (range में) कई फ़ाइलें चुनने के लिए किसी दूसरे कार्ड पर फिर से long-press करें — बीच की सभी फ़ाइलें एक साथ सेलेक्ट हो जाएँगी।\n4. ऊपर आए सिलेक्शन बार से आप एक साथ Pause या Resume कर सकते हैं, कई पूरी हुई फ़ाइलें एक साथ Share कर सकते हैं, Select All, चयन साफ़ (✕), या Delete (🗑) दबाकर वार्निंग की पुष्टि के बाद हटा सकते हैं।</string>
-    <string name="tab_discover">खोज</string>
-    <string name="discover_search_hint">खोजें या RSS फीड लिंक पेस्ट करें</string>
-    <string name="discover_open_rss">फीड / लिंक जोड़ें</string>
-    <string name="discover_tip">सीधे डाउनलोड्स में जोड़ने के लिए RSS/Atom फीड या मैग्नेट लिंक पेस्ट करें।</string>
-    <string name="browser_url_hint">खोजें या वेबसाइट लिंक लिखें</string>
-    <string name="browser_found_files">मिली फाइलें</string>
-    <string name="browser_private_badge">प्राइवेट</string>
-    <string name="browser_adblock_badge">ऐड-ब्लॉक</string>
     <string name="selection_count">%1$d चयनित</string>
     <string name="selection_delete_title">%1$d आइटम हटाएँ?</string>
     <string name="selection_delete_msg">क्या आप चुने गए %1$d डाउनलोड लिस्ट से हटाना चाहते हैं?</string>

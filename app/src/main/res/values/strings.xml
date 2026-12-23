@@ -90,14 +90,6 @@
     <string name="guide_step_4_body">1. Tap any finished audio or video card (or its ▶ icon) to play right inside the app with -10s / +10s seek, slider, fullscreen toggle, and external app fallback.\n2. On completed single files, tap ⋮ to Move to folder, Copy to folder, or Share directly.</string>
     <string name="guide_step_5_title">Multi-Select &amp; Range Delete (No Checkboxes)</string>
     <string name="guide_step_5_body">1. Long-press (hold) any download card to enter selection mode (no checkboxes needed).\n2. Single-tap other cards to pick or unpick individual items.\n3. Long-press a second card to select every item continuously in between.\n4. From the top selection bar you can Pause or Resume selected items, Share multiple finished files at once, Select All, clear (✕), or Delete (🗑) with a warning confirmation.</string>
-    <string name="tab_discover">Discover</string>
-    <string name="discover_search_hint">Search videos, files, or paste RSS feed URL</string>
-    <string name="discover_open_rss">Add feed / link</string>
-    <string name="discover_tip">Paste a direct RSS/Atom feed or magnet link to queue items right into Downloads.</string>
-    <string name="browser_url_hint">Search or enter website URL</string>
-    <string name="browser_found_files">Found files</string>
-    <string name="browser_private_badge">Private</string>
-    <string name="browser_adblock_badge">Ad-Block</string>
     <string name="selection_count">%1$d selected</string>
     <string name="selection_delete_title">Delete %1$d items?</string>
     <string name="selection_delete_msg">This will remove %1$d selected downloads from the list.</string>
