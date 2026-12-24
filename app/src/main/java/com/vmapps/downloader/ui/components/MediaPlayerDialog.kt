@@ -672,7 +672,7 @@ private fun VideoPlayerSurface(
                         }
                     }
                 } else {
-                    AnimatedVisibility(
+                    androidx.compose.animation.AnimatedVisibility(
                         visible = controlsVisible || !isPlaying,
                         enter = fadeIn(),
                         exit = fadeOut()
