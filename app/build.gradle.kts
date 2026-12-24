@@ -12,8 +12,8 @@ android {
         applicationId = "com.vmapps.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 46
-        versionName = "3.5.0"
+        versionCode = 47
+        versionName = "3.5.1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -36,15 +36,6 @@ android {
                 keyAlias = keyAliasEnv
                 keyPassword = keyPassEnv
             }
-        }
-    }
-
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a")
-            isUniversalApk = false
         }
     }
 
