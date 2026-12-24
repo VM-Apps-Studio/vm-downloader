@@ -61,6 +61,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,6 +110,7 @@ fun MediaPlayerDialog(
     val context = LocalContext.current
     val isAudio = remember(item.savePath) { isAudioFile(item) }
     val primary = MaterialTheme.colorScheme.primary
+    val view = LocalView.current
 
     var isPlaying by remember { mutableStateOf(true) }
     var currentPosMs by remember { mutableLongStateOf(0L) }
@@ -154,6 +156,15 @@ fun MediaPlayerDialog(
         onDispose {
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+        }
+    }
+
+    // Keep screen awake strictly while a video is actively playing
+    DisposableEffect(view, isAudio, isPlaying) {
+        val shouldKeepOn = !isAudio && isPlaying
+        view.keepScreenOn = shouldKeepOn
+        onDispose {
+            view.keepScreenOn = false
         }
     }
 
@@ -648,7 +659,10 @@ private fun VideoPlayerSurface(
                             player = exoPlayer
                         }
                     },
-                    update = { it.player = exoPlayer },
+                    update = {
+                        it.player = exoPlayer
+                        it.keepScreenOn = isPlaying
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
 
