@@ -12,28 +12,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.vmapps.downloader.data.model.TransferItem
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.vmapps.downloader.ui.MainViewModel
 import com.vmapps.downloader.ui.components.VmFloatingBottomBar
+import com.vmapps.downloader.ui.components.VmUpdateDialog
 import com.vmapps.downloader.ui.screens.DownloadsScreen
 import com.vmapps.downloader.ui.screens.SettingsScreen
 import com.vmapps.downloader.ui.theme.VmDownloaderTheme
@@ -207,48 +197,12 @@ class MainActivity : ComponentActivity() {
 
                     val pendingUpdate = availableUpdate
                     if (pendingUpdate != null) {
-                        AlertDialog(
-                            onDismissRequest = { viewModel.dismissUpdateDialog() },
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            title = { Text(text = stringResource(R.string.update_dialog_title)) },
-                            text = {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "v${pendingUpdate.versionName}",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = pendingUpdate.userNotes,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    if (isDownloadingUpdate) {
-                                        LinearProgressIndicator(
-                                            progress = { updateProgress / 100f },
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                        Text(
-                                            text = "$updateProgress%",
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                }
-                            },
-                            confirmButton = {
-                                Button(
-                                    onClick = { viewModel.startUpdateDownloadAndInstall() },
-                                    enabled = !isDownloadingUpdate
-                                ) {
-                                    Text(if (isDownloadingUpdate) "$updateProgress%" else stringResource(R.string.update_dialog_confirm))
-                                }
-                            },
-                            dismissButton = {
-                                if (!isDownloadingUpdate) {
-                                    TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
-                                        Text(stringResource(R.string.update_dialog_later))
-                                    }
-                                }
-                            }
+                        VmUpdateDialog(
+                            update = pendingUpdate,
+                            isDownloading = isDownloadingUpdate,
+                            progressPercent = updateProgress,
+                            onConfirm = { viewModel.startUpdateDownloadAndInstall() },
+                            onDismiss = { viewModel.dismissUpdateDialog() }
                         )
                     }
                 }

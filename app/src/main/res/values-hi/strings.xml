@@ -108,4 +108,5 @@
     <string name="cd_open">खोलें</string>
     <string name="cd_pause_selected">चयनित रोकें</string>
     <string name="cd_resume_selected">चयनित जारी रखें</string>
+    <string name="update_downloading_label">डाउनलोड हो रहा है...</string>
 </resources>
