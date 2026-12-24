@@ -55,7 +55,7 @@ import com.vmapps.downloader.engine.PlaylistProbeResult
 import com.vmapps.downloader.ui.BatchQualityPreset
 
 
-private fun formatDuration(totalSec: Long): String {
+internal fun formatDuration(totalSec: Long): String {
     val h = totalSec / 3600
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60

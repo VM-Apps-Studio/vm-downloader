@@ -12,8 +12,8 @@ android {
         applicationId = "com.vmapps.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 47
-        versionName = "3.5.1"
+        versionCode = 48
+        versionName = "3.5.2"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
