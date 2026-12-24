@@ -13,7 +13,6 @@ import com.vmapps.downloader.BuildConfig
 import com.vmapps.downloader.VmDownloaderApp
 import com.vmapps.downloader.data.backup.BackupRestoreManager
 import com.vmapps.downloader.data.db.DownloadEntity
-import com.vmapps.downloader.data.model.BlockReason
 import com.vmapps.downloader.data.model.DownloadState
 import com.vmapps.downloader.data.model.DownloadType
 import com.vmapps.downloader.data.model.SmartLinkDetector

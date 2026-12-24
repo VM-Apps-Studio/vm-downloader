@@ -282,10 +282,11 @@ class YtDlpVideoExtractor(private val context: Context? = null) : VideoExtractor
             .ifBlank { "vm_media_${System.currentTimeMillis()}" }
 
         // Phase 1: Fast direct OkHttp fetch using exact yt-dlp headers & cookies (when eligible)
-        if (DirectMediaStreamFetcher.isEligible(option)) {
+        val directUrl = option.directUrl
+        if (DirectMediaStreamFetcher.isEligible(option) && !directUrl.isNullOrBlank()) {
             val directTarget = File(targetDir, "$safeTitle.${option.extension}")
             val directRes = DirectMediaStreamFetcher.download(
-                url = option.directUrl!!,
+                url = directUrl,
                 targetFile = directTarget,
                 headers = option.httpHeaders,
                 cookies = option.cookies,

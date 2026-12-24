@@ -100,4 +100,12 @@
     <string name="guide_step_6_body">1. ऊपर All, Video, Audio और Torrent टैब से सीधे अपनी फ़ाइलें देखें।\n2. टॉप बार के Filter आइकन से उसी कैटेगरी के अंदर Active, Paused, Done या Errors फ़िल्टर करें।\n3. Sort (⇅) आइकन से Newest, Active first, Largest, Name (A→Z) या File type से क्रम बदलें।\n4. जब डाउनलोड चल रहे हों, रुके हों या फेल हुए हों, तो ऊपर के समरी स्ट्रिप आइकनों से एक साथ Pause all, Resume all या Retry failed करें।</string>
     <string name="guide_step_7_title">थीम, पावर कंट्रोल और अपडेट</string>
     <string name="guide_step_7_body">1. Settings में दिए गए 5 रंगीन डॉट्स पर टैप करके थीम बदलें (Midnight Cyan, AMOLED Black, Emerald, Royal Violet, Daylight)।\n2. अपनी ज़रूरत अनुसार Wi-Fi only, Only while charging, Resume after restart, Sort by type और Boost mode ऑन/ऑफ़ करें।\n3. अगर किसी साइट का वीडियो फेच होना बंद हो जाए, तो Update Video Engine (yt-dlp) दबाएँ।\n4. ऐप के नए वर्ज़न के लिए कभी भी Check for updates दबाएँ, और अपने रिकॉर्ड सुरक्षित रखने के लिए Export backup JSON इस्तेमाल करें।</string>
+    <string name="cd_filter_status">स्थिति फ़िल्टर</string>
+    <string name="cd_pause">रोकें</string>
+    <string name="cd_resume">जारी रखें</string>
+    <string name="cd_retry">दोबारा चलाएँ</string>
+    <string name="cd_play">चलाएँ</string>
+    <string name="cd_open">खोलें</string>
+    <string name="cd_pause_selected">चयनित रोकें</string>
+    <string name="cd_resume_selected">चयनित जारी रखें</string>
 </resources>

@@ -100,4 +100,12 @@
     <string name="guide_step_6_body">1. Switch between All, Video, Audio, and Torrent tabs at the top.\n2. Tap the Filter icon in the top bar to filter by Active, Paused, Done, or Errors inside the current category.\n3. Tap the Sort (⇅) icon to order by Newest, Active first, Largest, Name (A→Z), or File type.\n4. Whenever downloads are active, paused, or failed, use the summary strip icons to Pause all, Resume all, or Retry all failed items at once.</string>
     <string name="guide_step_7_title">Themes, Power Rules &amp; Updates</string>
     <string name="guide_step_7_body">1. In Settings, tap any of the 5 color dots to switch themes (Midnight Cyan, AMOLED Black, Emerald, Royal Violet, Daylight).\n2. Turn on Wi-Fi only, Only while charging, Resume after restart, Sort by type, or Boost mode as needed.\n3. If a website stops fetching formats, tap Update Video Engine (yt-dlp).\n4. Tap Check for updates anytime for the newest app release, and use Export backup JSON to save your download history.</string>
+    <string name="cd_filter_status">Filter status</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_resume">Resume</string>
+    <string name="cd_retry">Retry</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_open">Open</string>
+    <string name="cd_pause_selected">Pause selected</string>
+    <string name="cd_resume_selected">Resume selected</string>
 </resources>
