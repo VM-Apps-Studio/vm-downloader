@@ -4,6 +4,9 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import java.io.File
+import android.provider.OpenableColumns
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -58,6 +61,19 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == Intent.ACTION_VIEW) {
+            val uri = intent.data
+            if (uri != null && (uri.scheme == "content" || uri.scheme == "file")) {
+                if (handleIncomingTorrentUri(uri, intent.type)) return
+            }
+        }
+        if (intent.action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            val streamUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (streamUri != null && (streamUri.scheme == "content" || streamUri.scheme == "file")) {
+                if (handleIncomingTorrentUri(streamUri, intent.type)) return
+            }
+        }
         val shared = when (intent.action) {
             ACTION_SHARED_LINK -> intent.getStringExtra(EXTRA_SHARED_URL)
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -67,6 +83,48 @@ class MainActivity : ComponentActivity() {
         if (!shared.isNullOrBlank()) {
             viewModel.handleIncomingSharedText(shared)
         }
+    }
+
+    private fun handleIncomingTorrentUri(uri: Uri, mimeType: String?): Boolean {
+        val displayName = resolveDisplayName(uri)
+        val looksLikeTorrent = mimeType.equals("application/x-bittorrent", ignoreCase = true) ||
+            displayName.endsWith(".torrent", ignoreCase = true) ||
+            uri.toString().contains(".torrent", ignoreCase = true)
+
+        return runCatching {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return false
+            if (bytes.isEmpty()) return false
+            // A real .torrent file is a bencoded dictionary starting with 'd'
+            val isBencodedDict = bytes[0] == 'd'.code.toByte()
+            if (!looksLikeTorrent && !isBencodedDict) return false
+
+            val dir = File(filesDir, "incoming_torrents").apply { mkdirs() }
+            val safeName = displayName
+                .ifBlank { "torrent_${System.currentTimeMillis()}.torrent" }
+                .replace(Regex("[\\/:*?\"<>|]"), "_")
+                .let { if (it.endsWith(".torrent", ignoreCase = true)) it else "$it.torrent" }
+            val dest = File(dir, safeName)
+            dest.writeBytes(bytes)
+            viewModel.enqueueTorrentFile(dest.absolutePath, safeName)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun resolveDisplayName(uri: Uri): String {
+        if (uri.scheme == "content") {
+            runCatching {
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val name = c.getString(idx)
+                            if (!name.isNullOrBlank()) return name
+                        }
+                    }
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/').orEmpty()
     }
 
     private fun inspectClipboard() {

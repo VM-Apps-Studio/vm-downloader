@@ -37,6 +37,51 @@ class NativeTorrentManager(
         }
     }
 
+    suspend fun enqueueTorrentFile(transferId: String, localTorrentPath: String, displayName: String): Result<String> = withContext(Dispatchers.IO) {
+        pausedIds.remove(transferId)
+        val outDir = torrentOutputDir()
+        val cleanName = displayName.removeSuffix(".torrent").removeSuffix(".TORRENT").ifBlank { "torrent-download" }
+        val baseItem = TransferItem(
+            id = transferId,
+            url = localTorrentPath,
+            fileName = cleanName,
+            savePath = outDir.absolutePath,
+            type = DownloadType.TORRENT_MAGNET,
+            state = DownloadState.QUEUED,
+            errorHint = "Loading .torrent metadata..."
+        )
+        dao.upsert(DownloadEntity.fromDomain(baseItem))
+
+        val res = RustCoreBridge.startTorrent(localTorrentPath, outDir.absolutePath)
+        if (!res.ok) {
+            dao.upsert(
+                DownloadEntity.fromDomain(
+                    baseItem.copy(
+                        state = DownloadState.ERROR,
+                        errorHint = res.error.ifBlank { "Could not start .torrent file" },
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            )
+            return@withContext Result.failure(IllegalStateException(res.error.ifBlank { "Could not start .torrent file" }))
+        }
+
+        val resolvedName = res.name.ifBlank { cleanName }
+        activeHandles[transferId] = res.id
+        dao.upsert(
+            DownloadEntity.fromDomain(
+                baseItem.copy(
+                    fileName = resolvedName,
+                    state = DownloadState.DOWNLOADING,
+                    errorHint = "Connecting to BitTorrent peers...",
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+        )
+        startPolling(transferId, res.id, localTorrentPath, resolvedName, outDir.absolutePath)
+        Result.success(resolvedName)
+    }
+
     suspend fun enqueueMagnet(transferId: String, magnetUrl: String): Result<String> = withContext(Dispatchers.IO) {
         pausedIds.remove(transferId)
         val outDir = torrentOutputDir()

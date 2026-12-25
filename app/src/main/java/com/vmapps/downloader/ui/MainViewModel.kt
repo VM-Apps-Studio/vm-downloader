@@ -245,6 +245,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isAnalyzing.value = false
     }
 
+    fun enqueueTorrentFile(localTorrentPath: String, displayName: String) {
+        _inputError.value = null
+        viewModelScope.launch {
+            prefs.setUserShutdown(false)
+            DownloadForegroundService.start(app)
+            val id = UUID.randomUUID().toString()
+            val res = torrentManager.enqueueTorrentFile(id, localTorrentPath, displayName)
+            res.onFailure { err ->
+                _inputError.value = err.localizedMessage ?: if (AppUpdateChecker.isHindi(app)) {
+                    ".torrent फ़ाइल शुरू नहीं हो सकी"
+                } else {
+                    "Could not start .torrent file"
+                }
+            }
+        }
+    }
+
     fun handleIncomingSharedText(rawText: String?) {
         val url = extractFirstUrl(rawText.orEmpty()) ?: return
         if (SmartLinkDetector.isValidLink(url)) {

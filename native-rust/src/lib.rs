@@ -142,11 +142,36 @@ pub extern "system" fn Java_com_vmapps_downloader_engine_RustCoreBridge_nativeSt
         }
     };
 
-    let add_res = RUNTIME.block_on(async {
-        let mut opts = AddTorrentOptions::default();
-        opts.overwrite = true;
-        session.add_torrent(AddTorrent::from_url(&magnet), Some(opts)).await
-    });
+    let source = magnet.trim();
+    let is_remote = source.starts_with("magnet:")
+        || source.starts_with("http://")
+        || source.starts_with("https://");
+
+    let add_res = if is_remote {
+        RUNTIME.block_on(async {
+            let mut opts = AddTorrentOptions::default();
+            opts.overwrite = true;
+            session.add_torrent(AddTorrent::from_url(source), Some(opts)).await
+        })
+    } else {
+        match std::fs::read(source) {
+            Ok(bytes) => RUNTIME.block_on(async {
+                let mut opts = AddTorrentOptions::default();
+                opts.overwrite = true;
+                session.add_torrent(AddTorrent::from_bytes(bytes), Some(opts)).await
+            }),
+            Err(e) => {
+                let json = serde_json::to_string(&StartResult {
+                    ok: false,
+                    id: -1,
+                    name: fallback_name,
+                    error: format!("Could not read .torrent file: {}", e),
+                })
+                .unwrap_or_default();
+                return to_jstring(&mut env, &json);
+            }
+        }
+    };
 
     match add_res {
         Ok(AddTorrentResponse::Added(rqbit_id, handle))
